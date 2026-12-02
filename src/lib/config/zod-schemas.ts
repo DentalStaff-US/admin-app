@@ -884,8 +884,10 @@ export type MassNotificationFilterSchema = typeof massNotificationFilterSchema;
 export const massNotificationSchema = z
 	.object({
 		name: z.string().trim().min(1, { message: 'Give this send a name' }),
-		audience: massNotificationAudienceEnum,
-		channel: massNotificationChannelEnum,
+		// Defaults so the builder opens on a real choice (Professionals by SMS)
+		// instead of an empty select.
+		audience: massNotificationAudienceEnum.default('CANDIDATE'),
+		channel: massNotificationChannelEnum.default('SMS'),
 		subject: z.string().trim().optional(),
 		body: z.string().trim().min(1, { message: 'Message body is required' }),
 		// Recipient selection from the preview list. When applyRecipientSelection is

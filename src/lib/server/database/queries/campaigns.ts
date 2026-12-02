@@ -1,5 +1,6 @@
-import { sql, eq, desc, and } from 'drizzle-orm';
+import { sql, eq, desc, asc, and, or, ilike, inArray, isNull, isNotNull, type SQL } from 'drizzle-orm';
 import db from '$lib/server/database/drizzle';
+import { userTable } from '$lib/server/database/schemas/auth';
 import { experienceLevelTable } from '$lib/server/database/schemas/skill';
 import {
 	massCampaignTable,
@@ -477,8 +478,83 @@ export async function createCampaignWithRecipients(params: {
 	});
 }
 
-export async function listCampaigns(): Promise<MassCampaign[]> {
-	return db.select().from(massCampaignTable).orderBy(desc(massCampaignTable.createdAt));
+export type CampaignListFilters = {
+	source: 'manual' | 'automated' | 'all';
+	/** Lifecycle states to include; empty means every state. */
+	statuses: readonly MassCampaign['status'][];
+	audience: MassCampaignAudience | '';
+	channel: MassCampaignChannel | '';
+	search: string;
+};
+
+export type CampaignListSort = {
+	column: 'name' | 'status' | 'total' | 'created';
+	direction: 'asc' | 'desc';
+};
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * One page of the campaign list plus the per-source tab counts. The counts
+ * honour every other filter, so the tabs say what you'd see by switching.
+ * Only the list columns are selected (no body / filters jsonb).
+ */
+export async function listCampaignsPage(
+	filters: CampaignListFilters,
+	sort: CampaignListSort,
+	page: number,
+	pageSize: number
+) {
+	const t = massCampaignTable;
+	const shared: SQL[] = [];
+	if (filters.statuses.length) shared.push(inArray(t.status, [...filters.statuses]));
+	if (filters.audience) shared.push(eq(t.audience, filters.audience));
+	if (filters.channel) shared.push(eq(t.channel, filters.channel));
+	if (filters.search) {
+		const like = `%${escapeLike(filters.search)}%`;
+		shared.push(or(ilike(t.name, like), ilike(t.subject, like))!);
+	}
+	const sourceCond =
+		filters.source === 'manual' ? isNotNull(t.createdBy) : filters.source === 'automated' ? isNull(t.createdBy) : undefined;
+
+	const sortCol = { name: t.name, status: t.status, total: t.recipientCount, created: t.createdAt }[sort.column];
+	const dir = sort.direction === 'asc' ? asc : desc;
+
+	const [rows, [counts]] = await Promise.all([
+		db
+			.select({
+				id: t.id,
+				name: t.name,
+				audience: t.audience,
+				channel: t.channel,
+				status: t.status,
+				subject: t.subject,
+				recipientCount: t.recipientCount,
+				sentCount: t.sentCount,
+				failedCount: t.failedCount,
+				createdAt: t.createdAt,
+				createdBy: t.createdBy,
+				createdByName: sql<string | null>`nullif(trim(concat_ws(' ', ${userTable.firstName}, ${userTable.lastName})), '')`
+			})
+			.from(t)
+			.leftJoin(userTable, eq(userTable.id, t.createdBy))
+			.where(and(...shared, sourceCond))
+			.orderBy(dir(sortCol), desc(t.createdAt), desc(t.id))
+			.limit(pageSize)
+			.offset((page - 1) * pageSize),
+		db
+			.select({
+				all: sql<number>`count(*)::int`,
+				automated: sql<number>`(count(*) filter (where ${t.createdBy} is null))::int`
+			})
+			.from(t)
+			.where(and(...shared))
+	]);
+
+	const all = counts?.all ?? 0;
+	const automated = counts?.automated ?? 0;
+	const tabCounts = { all, automated, manual: all - automated };
+	return { rows, total: tabCounts[filters.source], counts: tabCounts };
 }
 
 export async function getCampaignById(id: string): Promise<MassCampaign | undefined> {

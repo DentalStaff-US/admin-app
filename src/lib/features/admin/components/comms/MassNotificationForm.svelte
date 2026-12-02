@@ -296,7 +296,12 @@
 					</div>
 					<div class="space-y-2">
 						<Label for="clientRecipientTarget">Reach</Label>
-						<SelectField id="clientRecipientTarget" bind:value={$form.clientRecipientTarget} options={targetOptions} placeholder="Account owner" />
+						<!-- Unset means OWNER on the server (getClientAudience), so show that choice rather than a placeholder. -->
+						<SelectField
+							id="clientRecipientTarget"
+							bind:value={() => $form.clientRecipientTarget || 'OWNER', (v) => ($form.clientRecipientTarget = (v || 'OWNER') as 'OWNER' | 'LOCATION')}
+							options={targetOptions}
+						/>
 						<p class="text-sm text-muted-foreground">
 							The owner is the account holder (e.g. clawbacks). A location is the office that matched your
 							location filter, or the primary office (e.g. job-related news).
