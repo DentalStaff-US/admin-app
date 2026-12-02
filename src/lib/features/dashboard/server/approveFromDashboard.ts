@@ -25,7 +25,9 @@ const REASONS: Record<string, string> = {
 	NO_STRIPE_CUSTOMER: "This practice's billing isn't set up yet. Open the timesheet for details.",
 	NO_REQUISITION: 'The requisition this timesheet belongs to no longer exists.',
 	NOT_FOUND: 'Timesheet not found.',
-	NOT_PENDING: 'This timesheet is no longer waiting for approval.'
+	NOT_PENDING: 'This timesheet is no longer waiting for approval.',
+	IN_PROGRESS: 'This timesheet is already being approved. Refresh in a moment.',
+	ALREADY_INVOICED: 'This timesheet has already been invoiced.'
 };
 
 export async function approveFromDashboard(event: RequestEvent) {

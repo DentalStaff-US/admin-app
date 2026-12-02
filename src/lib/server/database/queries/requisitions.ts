@@ -86,7 +86,7 @@ import { normalizeDate } from '$lib/_helpers';
 import type Stripe from 'stripe';
 import { calculateMaxHours, toUTCDateString } from '$lib/_helpers/UTCTimezoneUtils';
 import { toZonedTime } from 'date-fns-tz';
-import { voidStripeInvoice } from '$lib/server/stripe';
+import { discardStripeInvoice } from '$lib/server/stripe';
 import { DEFAULT_MAX_RECORD_LIMIT } from '$lib/config/constants';
 import { logger } from '$lib/server/logger';
 import {
@@ -3428,7 +3428,17 @@ export async function voidUninvoicedTimesheet(
  * single notify-once gate). Returns the linked invoice id so callers can do so.
  */
 export async function voidTimesheetWithInvoice(timesheetId: string, userId: string) {
-	const invoice = await getInvoiceByTimesheetId(timesheetId);
+	const liveInvoices = await getLiveInvoicesForTimesheet(timesheetId);
+	if (liveInvoices.length > 1) {
+		// Duplicates: voiding "the" invoice would pick one arbitrarily and void the
+		// timesheet under the others. Each duplicate is voided (or refunded) from
+		// its own invoice page, which leaves the timesheet alone.
+		throw error(
+			409,
+			`This timesheet has ${liveInvoices.length} invoices (${liveInvoices.map((i) => i.invoiceNumber).join(', ')}). Void or refund the duplicates from their invoice pages first.`
+		);
+	}
+	const invoice = liveInvoices[0] ?? (await getInvoiceByTimesheetId(timesheetId));
 	if (!invoice) {
 		throw error(409, 'No invoice linked to this timesheet — use delete instead');
 	}
@@ -3436,15 +3446,25 @@ export async function voidTimesheetWithInvoice(timesheetId: string, userId: stri
 		throw error(409, 'Invoice is already paid — a refund is required, not a void');
 	}
 
-	// Void the Stripe invoice OUTSIDE the DB transaction so a Stripe failure
-	// doesn't leave us half-committed. If Stripe rejects (e.g. paid race), we
-	// abort before touching our DB.
-	try {
-		if (invoice.invoiceType === 'STRIPE' && invoice.stripeInvoiceId) {
-			await voidStripeInvoice(invoice.stripeInvoiceId);
+	// Void the Stripe invoice OUTSIDE the DB transaction, and ABORT if Stripe
+	// won't: voiding our side while the Stripe invoice stays open would email the
+	// practice "voided" about an invoice they can still pay. Already-void in
+	// Stripe is fine; paid / processing / any Stripe error stops here.
+	if (invoice.invoiceType === 'STRIPE' && invoice.stripeInvoiceId) {
+		try {
+			await discardStripeInvoice(invoice.stripeInvoiceId);
+		} catch (err) {
+			logger.error('Stripe refused to void timesheet invoice — aborting void', {
+				error: err,
+				timesheetId,
+				userId,
+				stripeInvoiceId: invoice.stripeInvoiceId
+			});
+			throw error(
+				409,
+				`Stripe would not void ${invoice.invoiceNumber}: ${(err as Error)?.message ?? 'unknown error'}. Nothing was changed.`
+			);
 		}
-	} catch (err) {
-		logger.error('Error voiding Stripe invoice:', { error: err, timesheetId, userId });
 	}
 
 	return await db.transaction(async (tx) => {
@@ -3545,8 +3565,15 @@ export async function approveTimesheet(
 	// What the invoice was actually built from. Written in the SAME update as the
 	// status flip so there is never a window in which an APPROVED sheet carries no
 	// record of its fee, or a snapshot exists without an approval.
-	feeSnapshot?: AdminFeeSnapshot
-) {
+	feeSnapshot?: AdminFeeSnapshot,
+	opts: {
+		/** Statuses the sheet may be flipped FROM. Default: PENDING / DISCREPANCY. */
+		allowedFrom?: TimeSheetSelect['status'][];
+		/** Admin override (approving a DRAFT/REJECTED sheet) — recorded on the audit row. */
+		override?: boolean;
+	} = {}
+): Promise<TimeSheetSelect | null> {
+	const allowedFrom = opts.allowedFrom ?? ['PENDING', 'DISCREPANCY'];
 	try {
 		const [original] = await db
 			.select()
@@ -3557,8 +3584,12 @@ export async function approveTimesheet(
 			throw error(404, 'Timesheet not found');
 		}
 
-		// Update timesheet status to APPROVED. Record who approved and when —
-		// approvedByUserId is null for the system/auto-approval path.
+		// Compare-and-set: the flip only lands if the sheet is STILL in an
+		// approvable status at write time. Two approve requests racing (double
+		// click, dashboard + timesheet page, manual + the auto-approval cron) used
+		// to both pass the earlier status read and both bill the sheet — one
+		// timesheet, three invoices, three charges (Nov 2026). Now exactly one
+		// request wins; the others get `null` and must not invoice.
 		const [result] = await db
 			.update(timeSheetTable)
 			.set({
@@ -3570,20 +3601,23 @@ export async function approveTimesheet(
 				...(feeSnapshot ?? {}),
 				updatedAt: new Date()
 			})
-			.where(eq(timeSheetTable.id, timesheetId))
+			.where(and(eq(timeSheetTable.id, timesheetId), inArray(timeSheetTable.status, allowedFrom)))
 			.returning();
+
+		if (!result) return null;
 
 		await writeActionHistory({
 			table: 'TIMESHEETS',
 			userId,
-			action: 'APPROVE',
+			action: opts.override ? 'UPDATE' : 'APPROVE',
 			entityId: timesheetId,
 			beforeState: original,
 			afterState: result,
 			metadata: {
 				status: 'APPROVED',
 				totalHoursBilled: original.totalHoursWorked,
-				...(feeSnapshot ?? {})
+				...(feeSnapshot ?? {}),
+				...(opts.override ? { override: true, overriddenBy: userId } : {})
 			}
 		});
 
@@ -3644,59 +3678,6 @@ export async function updateTimesheetHours(
 	return updatedTimesheet;
 }
 
-export const adminOverrideTimesheet = async (
-	timesheetId: string,
-	userId: string,
-	values: UpdateTimeSheet
-) => {
-	try {
-		const [original] = await db
-			.select()
-			.from(timeSheetTable)
-			.where(eq(timeSheetTable.id, timesheetId));
-
-		if (!original) {
-			throw error(404, 'Timesheet not found');
-		}
-
-		const updatedValues: UpdateTimeSheet = {
-			...values,
-			totalHoursBilled: original.totalHoursWorked,
-			status: 'APPROVED',
-			wagesStatus: 'WAGES_DUE', // add this
-			approvedAt: new Date(),
-			approvedByUserId: userId,
-			updatedAt: new Date()
-		};
-
-		const [result] = await db
-			.update(timeSheetTable)
-			.set(updatedValues)
-			.where(eq(timeSheetTable.id, timesheetId))
-			.returning();
-
-		await writeActionHistory({
-			table: 'TIMESHEETS',
-			userId,
-			action: 'UPDATE',
-			entityId: timesheetId,
-			beforeState: original,
-			afterState: result,
-			metadata: {
-				status: 'APPROVED',
-				override: true,
-				overriddenBy: userId,
-				overriddenFields: Object.keys(updatedValues).join(', ')
-			}
-		});
-
-		return result;
-	} catch (err) {
-		console.error('Error in adminOverrideTimesheet:', err);
-		throw error(500, `Error overriding timesheet: ${err}`);
-	}
-};
-
 export async function getInvoiceByTimesheetId(
 	timesheetId: string | undefined
 ): Promise<Invoice | null> {
@@ -3712,6 +3693,17 @@ export async function getInvoiceByTimesheetId(
 		console.error('Error fetching invoice by timesheet ID:', err);
 		throw error(500, `Error fetching invoice by timesheet ID: ${err}`);
 	}
+}
+
+/**
+ * Every non-void invoice billing this timesheet. More than one is a duplicate
+ * (a timesheet is billed exactly once); any one means "already invoiced".
+ */
+export async function getLiveInvoicesForTimesheet(timesheetId: string): Promise<Invoice[]> {
+	return db
+		.select()
+		.from(invoiceTable)
+		.where(and(eq(invoiceTable.timesheetId, timesheetId), ne(invoiceTable.status, 'void')));
 }
 
 export async function createInvoiceRecord(

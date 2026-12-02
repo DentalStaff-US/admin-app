@@ -49,7 +49,10 @@ const NEEDS_ADMIN_ACTION = new Set<string>([
 	'NO_STRIPE_CUSTOMER',
 	'ZERO_AMOUNT',
 	'PENDING_EXPENSES',
-	'NO_REQUISITION'
+	'NO_REQUISITION',
+	// A live invoice already exists for a sheet that is still PENDING — a
+	// leftover from a failed approval. Never auto-bill it again; an admin decides.
+	'ALREADY_INVOICED'
 ]);
 
 /**

@@ -3,7 +3,17 @@ import {
 	accrueCommissionForPaidInvoice,
 	reverseCommissionForInvoice
 } from '$lib/server/affiliate/accrual';
-import { stripe, voidStripeInvoice, getStripeInvoicePayments } from '$lib/server/stripe';
+import { voidStripeInvoice, getStripeInvoicePayments } from '$lib/server/stripe';
+import {
+	chargeInvoice,
+	loadInvoicePaymentView,
+	isRefundedDuplicate,
+	refundInvoicePayment,
+	syncInvoiceRowFromLive,
+	type InvoicePaymentView
+} from '$lib/server/payments/invoicePayments';
+import { isCollectingOrCollected } from '$lib/server/payments/paymentRules';
+import { tryLoadLiveInvoiceState } from '$lib/server/payments/stripeLiveState';
 import { redirect, fail } from '@sveltejs/kit';
 import type { PageServerLoad, RequestEvent } from './$types';
 import { USER_ROLES } from '$lib/config/constants';
@@ -11,6 +21,7 @@ import {
 	getInvoiceById,
 	getInvoiceByIdAdmin,
 	getPaperTransactionsByInvoiceId,
+	getLiveInvoicesForTimesheet,
 	voidTimesheetWithInvoice
 } from '$lib/server/database/queries/requisitions';
 import { getClientProfilebyUserId } from '$lib/server/database/queries/clients';
@@ -56,6 +67,18 @@ const ReversePaymentSchema = z.object({
 	reason: z.string().min(1, 'A reason is required')
 });
 
+const RefundPaymentSchema = z.object({
+	paymentIntentId: z.string().startsWith('pi_'),
+	// Dollars; blank = refund everything still refundable on that payment.
+	amount: z
+		.string()
+		.optional()
+		.transform((v) => (v && v.trim() ? Math.round(parseFloat(v) * 100) : undefined))
+		.refine((v) => v === undefined || (Number.isFinite(v) && v > 0), 'Amount must be positive'),
+	reason: z.enum(['duplicate', 'requested_by_customer']).default('requested_by_customer'),
+	note: z.string().trim().optional()
+});
+
 const VoidInvoiceSchema = z.object({
 	invoiceId: z.string().min(1),
 	// Optional — the admin may void without a note. Falls back to a default reason.
@@ -77,6 +100,11 @@ export const load: PageServerLoad = async (event) => {
 				? await getStripeInvoicePayments(invoiceDetails.invoice.stripeInvoiceId)
 				: [];
 		const activity = invoiceDetails ? await getActivityForEntity('INVOICES', event.params.id) : [];
+		// Live from Stripe (the source of truth): decides whether "Process
+		// payment" is offered, and refreshes our cached row if it drifted.
+		const payment: InvoicePaymentView | null = invoiceDetails
+			? await loadInvoicePaymentView(invoiceDetails.invoice)
+			: null;
 		if (invoiceDetails) {
 			void recordView({
 				entityType: 'INVOICES',
@@ -94,7 +122,8 @@ export const load: PageServerLoad = async (event) => {
 			transactionForm,
 			paperTransactions,
 			stripePayments,
-			activity
+			activity,
+			payment
 		};
 	}
 
@@ -103,6 +132,11 @@ export const load: PageServerLoad = async (event) => {
 		const client = await getClientProfilebyUserId(user.id);
 		const invoiceDetails = await getInvoiceById(event.params.id, client.id);
 		const paperTransactions = await getPaperTransactionsByInvoiceId(event.params.id);
+		// Same live gate as admin: the Pay button only appears when a new payment
+		// can't double-charge (nothing processing, no paid duplicate).
+		const payment: InvoicePaymentView | null = invoiceDetails
+			? await loadInvoicePaymentView(invoiceDetails.invoice)
+			: null;
 		// This is the row the client can't argue with: their own account opened
 		// their own invoice. Only written when the scoped lookup actually found it.
 		if (invoiceDetails) {
@@ -123,7 +157,8 @@ export const load: PageServerLoad = async (event) => {
 			transactionForm: null,
 			paperTransactions,
 			stripePayments: [],
-			activity: []
+			activity: [],
+			payment
 		};
 	}
 
@@ -133,7 +168,8 @@ export const load: PageServerLoad = async (event) => {
 		transactionForm: null,
 		paperTransactions: [],
 		stripePayments: [],
-		activity: []
+		activity: [],
+		payment: null
 	};
 };
 
@@ -146,64 +182,62 @@ export const actions = {
 		const invoice = await getInvoiceByIdAdmin(id);
 		if (!invoice) redirect(302, '/invoices');
 
-		// Never attempt payment on an invoice that is voided, already paid, or
-		// written off — the button is hidden for these, this is the server guard.
-		const blockedStatuses = ['void', 'paid', 'uncollectible'];
-		if (blockedStatuses.includes(invoice.invoice.status)) {
-			setFlash(
-				{ type: 'error', message: `Cannot process a ${invoice.invoice.status} invoice` },
-				event
-			);
-			return fail(400, { error: `Invoice is ${invoice.invoice.status}` });
-		}
-
 		try {
-			if (invoice.invoice.stripeInvoiceId) {
-				const result = await stripe.invoices.pay(invoice.invoice.stripeInvoiceId);
+			// chargeInvoice re-reads Stripe and re-checks the gate (status, anything
+			// processing, paid duplicates) under a per-invoice lock, then pays with an
+			// idempotency key. Our DB status is never what decides to take money.
+			const outcome = await chargeInvoice(invoice.invoice);
 
-				// Sync the local invoice from Stripe's response immediately so a reload
-				// right after this action shows the paid state. The invoice.payment_succeeded
-				// webhook is the async backstop and is idempotent (writes the same values).
-				await db
-					.update(invoiceTable)
-					.set({
-						status: (result.status ?? 'open') as
-							| 'paid'
-							| 'open'
-							| 'draft'
-							| 'void'
-							| 'uncollectible',
-						stripeStatus: result.status,
-						amountDue: (result.amount_due / 100).toFixed(2),
-						amountPaid: (result.amount_paid / 100).toFixed(2),
-						amountRemaining: (result.amount_remaining / 100).toFixed(2),
-						updatedAt: new Date(),
-						...(result.status === 'paid' ? { paidAt: new Date() } : {})
-					})
-					.where(eq(invoiceTable.id, id));
+			if (outcome.kind === 'busy') {
+				const msg = 'A payment for this invoice is already being processed. Refresh in a moment.';
+				setFlash({ type: 'error', message: msg }, event);
+				return fail(409, { error: msg });
+			}
+			if (outcome.kind === 'refused') {
+				setFlash({ type: 'error', message: `Payment not started: ${outcome.reason}` }, event);
+				return fail(409, { error: outcome.reason });
+			}
 
-				await writeActionHistory({
-					table: 'INVOICES',
-					userId: user.id,
-					action: 'PAYMENT_RECORDED',
-					entityId: id,
-					beforeState: { status: invoice.invoice.status, amountPaid: invoice.invoice.amountPaid },
-					afterState: { status: result.status, amountPaid: (result.amount_paid / 100).toFixed(2) },
-					metadata: {
-						via: 'STRIPE_PAY',
-						stripeInvoiceId: invoice.invoice.stripeInvoiceId,
-						amountPaid: (result.amount_paid / 100).toFixed(2),
-						timesheetId: invoice.invoice.timesheetId ?? null
-					}
-				});
+			const { live, paidAt } = outcome;
+			await syncInvoiceRowFromLive(invoice.invoice, live, paidAt);
 
-				// A perm placement paid in full should stop reading "Payment Required".
-				await syncRequisitionPaymentStatus(invoice.invoice.requisitionId, user.id);
+			const processing = live.status !== 'paid';
+			await writeActionHistory({
+				table: 'INVOICES',
+				userId: user.id,
+				action: 'PAYMENT_RECORDED',
+				entityId: id,
+				beforeState: { status: invoice.invoice.status, amountPaid: invoice.invoice.amountPaid },
+				afterState: { status: live.status, amountPaid: (live.amountPaid / 100).toFixed(2) },
+				metadata: {
+					via: 'STRIPE_PAY',
+					stripeInvoiceId: invoice.invoice.stripeInvoiceId,
+					amountPaid: (live.amountPaid / 100).toFixed(2),
+					processing,
+					timesheetId: invoice.invoice.timesheetId ?? null
+				}
+			});
 
-				await notifyInvoicePaymentProcessed(id);
-				setFlash({ type: 'success', message: 'Invoice processed successfully' }, event);
+			// A perm placement paid in full should stop reading "Payment Required".
+			await syncRequisitionPaymentStatus(invoice.invoice.requisitionId, user.id);
+
+			if (processing) {
+				// Bank (ACH) payments settle over a few business days; the webhook
+				// finishes the job when Stripe confirms.
+				setFlash(
+					{ type: 'success', message: 'Payment started — processing with the bank. It usually settles in 3–5 business days.' },
+					event
+				);
 				return { success: true };
 			}
+
+			try {
+				await notifyInvoicePaymentProcessed(id);
+			} catch (notifyErr) {
+				console.error('payment-processed email failed (payment stands):', notifyErr);
+			}
+			setFlash({ type: 'success', message: 'Invoice paid' }, event);
+			return { success: true };
 		} catch (err) {
 			console.error('Error processing invoice:', err);
 			setFlash(
@@ -214,6 +248,98 @@ export const actions = {
 				event
 			);
 			return fail(400, { error: 'Failed to process invoice' });
+		}
+	},
+
+	refundPayment: async (event: RequestEvent) => {
+		const id = event.params.id;
+		const user = event.locals.user;
+		if (!user || !can(user, 'payments.record')) redirect(302, '/auth/sign-in');
+
+		const invoice = await getInvoiceByIdAdmin(id);
+		if (!invoice) redirect(302, '/invoices');
+
+		const parsed = RefundPaymentSchema.safeParse(Object.fromEntries(await event.request.formData()));
+		if (!parsed.success) {
+			const msg = parsed.error.issues[0]?.message ?? 'Invalid refund';
+			setFlash({ type: 'error', message: msg }, event);
+			return fail(400, { error: msg });
+		}
+
+		try {
+			const outcome = await refundInvoicePayment(invoice.invoice, {
+				paymentIntentId: parsed.data.paymentIntentId,
+				amountCents: parsed.data.amount,
+				reason: parsed.data.reason,
+				note: parsed.data.note,
+				actorUserId: user.id
+			});
+			if (outcome.kind === 'busy') {
+				const msg = 'A refund for this invoice is already being processed. Refresh in a moment.';
+				setFlash({ type: 'error', message: msg }, event);
+				return fail(409, { error: msg });
+			}
+			if (outcome.kind === 'refused') {
+				setFlash({ type: 'error', message: `Refund not issued: ${outcome.reason}` }, event);
+				return fail(409, { error: outcome.reason });
+			}
+
+			await writeActionHistory({
+				table: 'INVOICES',
+				userId: user.id,
+				action: 'PAYMENT_REVERSED',
+				entityId: id,
+				metadata: {
+					via: 'STRIPE_REFUND',
+					stripeRefundId: outcome.refundId,
+					refundStatus: outcome.status,
+					paymentIntentId: parsed.data.paymentIntentId,
+					amount: outcome.amount.toFixed(2),
+					reason: parsed.data.reason,
+					note: parsed.data.note ?? null,
+					timesheetId: invoice.invoice.timesheetId ?? null
+				}
+			});
+
+			// A fully refunded duplicate is retired (voided on our side) so the
+			// timesheet is left with the one invoice that stands.
+			let retired = false;
+			if (invoice.invoice.timesheetId) {
+				const siblings = await getLiveInvoicesForTimesheet(invoice.invoice.timesheetId);
+				if (await isRefundedDuplicate(invoice.invoice, siblings.length)) {
+					const reason = 'Duplicate invoice — payment refunded.';
+					await voidInvoiceAndNotify(id, reason);
+					await writeActionHistory({
+						table: 'INVOICES',
+						userId: user.id,
+						action: 'VOID',
+						entityId: id,
+						beforeState: { status: invoice.invoice.status },
+						afterState: { status: 'void' },
+						metadata: { reason, duplicate: true, refunded: true }
+					});
+					retired = true;
+				}
+			}
+
+			setFlash(
+				{
+					type: 'success',
+					message: `Refund of $${outcome.amount.toFixed(2)} issued.${retired ? ' This duplicate invoice is now voided.' : ''} Card refunds usually reach the customer in 5–10 business days.`
+				},
+				event
+			);
+			return { success: true };
+		} catch (err) {
+			console.error('Error refunding payment:', err);
+			setFlash(
+				{
+					type: 'error',
+					message: `Refund failed: ${(err as { raw?: { message?: string } })?.raw?.message ?? 'Unknown error'}`
+				},
+				event
+			);
+			return fail(400, { error: 'Refund failed' });
 		}
 	},
 
@@ -538,7 +664,41 @@ export const actions = {
 				return fail(400, { form });
 			}
 
-			if (currentInvoice.timesheetId) {
+			// Stripe decides: never void an invoice that has collected money or has a
+			// payment in flight (an ACH payment can still succeed after we void).
+			if (currentInvoice.invoiceType === 'STRIPE' && currentInvoice.stripeInvoiceId) {
+				const live = await tryLoadLiveInvoiceState(currentInvoice.stripeInvoiceId);
+				if (!live) {
+					setFlash(
+						{ type: 'error', message: "Couldn't confirm this invoice with Stripe — nothing was voided. Try again shortly." },
+						event
+					);
+					return fail(503, { form });
+				}
+				if (isCollectingOrCollected(live)) {
+					setFlash(
+						{
+							type: 'error',
+							message:
+								'Stripe shows a payment on this invoice (paid or still processing). Refund it instead of voiding.'
+						},
+						event
+					);
+					return fail(409, { form });
+				}
+			}
+
+			// A duplicate invoice (its timesheet is billed by another live invoice)
+			// is voided on its own — the timesheet and the invoice that stands stay.
+			const isDuplicate =
+				!!currentInvoice.timesheetId &&
+				(await getLiveInvoicesForTimesheet(currentInvoice.timesheetId)).length > 1;
+
+			if (isDuplicate) {
+				if (currentInvoice.invoiceType === 'STRIPE' && currentInvoice.stripeInvoiceId) {
+					await voidStripeInvoice(currentInvoice.stripeInvoiceId);
+				}
+			} else if (currentInvoice.timesheetId) {
 				// Timesheet-linked: full cleanup. Voids the invoice (Stripe via the API,
 				// paper directly), voids the timesheet, and detaches its workdays so the
 				// processTimesheetCreation cron regenerates a fresh DRAFT for correction.
@@ -566,7 +726,8 @@ export const actions = {
 					operation: 'VOID',
 					reason,
 					invoiceType: currentInvoice.invoiceType,
-					timesheetVoided: !!currentInvoice.timesheetId
+					timesheetVoided: !!currentInvoice.timesheetId && !isDuplicate,
+					duplicate: isDuplicate
 				}
 			});
 
@@ -574,7 +735,11 @@ export const actions = {
 			return message(form, 'Invoice voided successfully');
 		} catch (err) {
 			console.error('Error voiding invoice:', err);
-			setFlash({ type: 'error', message: 'Failed to void invoice' }, event);
+			const detail =
+				err && typeof err === 'object' && 'body' in err
+					? (err as { body?: { message?: string } }).body?.message
+					: (err as Error)?.message;
+			setFlash({ type: 'error', message: detail ? `Failed to void invoice: ${detail}` : 'Failed to void invoice' }, event);
 			return fail(500, { form });
 		}
 	}

@@ -1,16 +1,11 @@
 import { USER_ROLES } from '$lib/config/constants';
 import { assertCanAccessLocation } from '$lib/server/scoping';
 import {
-	getClientProfileById,
 	getClientProfileByStaffUserId,
-	getClientProfilebyUserId,
-	getClientSubscription
+	getClientProfilebyUserId
 } from '$lib/server/database/queries/clients';
 import {
-	adminOverrideTimesheet,
 	approveTimesheetExpense,
-	computeHoursBreakdown,
-	createInvoiceRecord,
 	createTimesheetExpense,
 	getApprovedBilledHoursForWeek,
 	voidUninvoicedTimesheet,
@@ -32,33 +27,22 @@ import {
 	rejectTimesheetExpense,
 	revertTimesheetToPending,
 	updateTimesheetExpense,
-	voidTimesheetWithInvoice,
-	createPaperInvoiceRecord
+	voidTimesheetWithInvoice
 } from '$lib/server/database/queries/requisitions';
-import { getCandidateProfileById } from '$lib/server/database/queries/candidates';
 import { addCandidateToBlacklist } from '$lib/server/database/queries/blacklist';
-import {
-	approveAndInvoiceTimesheet,
-	buildPaperLineItems,
-	buildStripeLineItems,
-	buildTimesheetInvoiceDescription,
-	timesheetInvoiceDueDate
-} from '$lib/server/timesheets/approveTimesheet';
+import { approveAndInvoiceTimesheet } from '$lib/server/timesheets/approveTimesheet';
 import {
 	ADMIN_FEE_MAX_FIXED,
-	computeAdminFee,
 	formatAdminFeeLabel,
 	isAdminFeeOverrideInRange,
 	resolveAdminFeeForDisplay,
 	type AdminFeeType
 } from '$lib/server/timesheets/adminFee';
-import { getDisciplineById } from '$lib/server/database/queries/disciplines';
 import type { TimesheetExpenseSelect } from '$lib/server/database/schemas/requisition';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { RequestEvent } from './$types';
 import { isTimesheetPaidOut } from '$lib/server/requisitions/shiftLockRule';
 import { setFlash } from 'sveltekit-flash-message/server';
-import { createStripeInvoice, withCardProcessingFee } from '$lib/server/stripe';
 import { logger } from '$lib/server/logger';
 import db from '$lib/server/database/drizzle';
 import { eq } from 'drizzle-orm';
@@ -72,11 +56,9 @@ import { recordAction, recordView } from '$lib/server/audit/audit';
 import { getActivityForEntity } from '$lib/server/audit/queries';
 import {
 	notifyAdminsOfTimesheetSentBack,
-	notifyInvoiceCreated,
 	notifyTimesheetComment,
 	notifyTimesheetSubmitted
 } from '$lib/server/notifications/transactional';
-import { resolveBillingRecipient } from '$lib/server/billing/recipients';
 import { voidInvoiceAndNotify } from '$lib/server/invoices/voidNotify';
 import { superValidate } from 'sveltekit-superforms/server';
 import { addExpenseSchema } from '$lib/config/zod-schemas';
@@ -928,7 +910,11 @@ export const actions = {
 									? 'Timesheet not found.'
 									: result.reason === 'NOT_PENDING'
 										? 'Cannot approve: the timesheet must be submitted (PENDING) first.'
-										: 'Error approving timesheet — the timesheet was left unchanged. Check the server logs for details.';
+										: result.reason === 'IN_PROGRESS'
+											? 'This timesheet is already being approved. Refresh in a moment.'
+											: result.reason === 'ALREADY_INVOICED'
+												? `Already invoiced (${result.existingInvoiceNumbers?.join(', ') ?? 'existing invoice'}). Nothing was charged again.`
+												: 'Error approving timesheet — check the server logs. No duplicate invoice was created.';
 		setFlash({ type: 'error', message }, event);
 		return fail(result.reason === 'ERROR' ? 500 : 400, { error: message });
 	},
@@ -1077,299 +1063,40 @@ export const actions = {
 		}
 		const { user } = event.locals;
 		const { id } = event.params;
-		// Set once the status flip has been written, so the catch knows whether a
-		// rollback is needed and what status to restore. Every gate above the flip
-		// reads only, so a pre-flip throw must NOT revert anything — otherwise a
-		// DRAFT sheet would be silently relabelled PENDING.
-		let flipped = false;
-		let preFlipStatus: 'DRAFT' | 'PENDING' | 'DISCREPANCY' | 'REJECTED' = 'PENDING';
-		try {
-			const timesheet = await getTimesheetById(id);
 
-			if (!timesheet) {
-				return fail(404, { error: 'Timesheet not found' });
-			}
-
-			// Override is a correction path for unapproved sheets only. An already
-			// APPROVED or VOID sheet must be voided (which regenerates a fresh one)
-			// rather than re-approved.
-			if (timesheet.status === 'APPROVED' || timesheet.status === 'VOID') {
-				setFlash(
-					{
-						type: 'error',
-						message: `Cannot override a ${timesheet.status.toLowerCase()} timesheet`
-					},
-					event
-				);
-				return fail(409, { error: 'Timesheet is locked' });
-			}
-
-			// Same approval gate as normal approval — every shift linked to this
-			// timesheet must have ended before billing.
-			const unfinishedWorkdays = await getUnfinishedWorkdaysForTimesheet(timesheet.id);
-			if (unfinishedWorkdays.length > 0) {
-				setFlash(
-					{
-						type: 'error',
-						message: `Cannot approve yet: ${unfinishedWorkdays.length} shift(s) on this timesheet have not ended.`
-					},
-					event
-				);
-				return fail(400, { error: 'All shifts on this timesheet must end before approval' });
-			}
-
-			// ---- Pre-flight: everything here READS ONLY. Nothing is written until
-			// every gate has passed, so a refused override leaves the sheet exactly
-			// as it was. (These gates used to run AFTER the status flip below, which
-			// meant a pending expense or a missing Stripe customer stranded the sheet
-			// APPROVED with no invoice — and the "cannot override an approved
-			// timesheet" guard above then blocked any retry.)
-			const requisition = timesheet.requisitionId
-				? await getRequisitionById(timesheet.requisitionId)
-				: null;
-
-			if (!requisition) {
-				throw new Error('Requisition not found for timesheet');
-			}
-
-			const [adminConfig] = await db.select().from(adminConfigTable).limit(1);
-
-			const existingExpenses = await listTimesheetExpenses(id);
-			const pendingExpenses = existingExpenses.filter((e) => e.status === 'PENDING');
-			if (pendingExpenses.length > 0) {
-				setFlash(
-					{
-						type: 'error',
-						message: `Cannot approve timesheet: ${pendingExpenses.length} expense${pendingExpenses.length === 1 ? ' is' : 's are'} still pending review.`
-					},
-					event
-				);
-				return fail(400, { error: 'Resolve all pending expenses before approving' });
-			}
-			const approvedExpenses = existingExpenses.filter((e) => e.status === 'APPROVED');
-			const expensesTotalCents = approvedExpenses.reduce((sum, e) => sum + e.amountCents, 0);
-
-			const effectiveRate = timesheet.adjustedHourlyRate ?? requisition.hourlyRate;
-
-			// Continue weekly overtime across any APPROVED sibling timesheets for
-			// this candidate+requisition+week (split-week handling).
-			const priorWeekHours = timesheet.requisitionId
-				? await getApprovedBilledHoursForWeek({
-						candidateId: timesheet.associatedCandidateId,
-						requisitionId: timesheet.requisitionId,
-						weekBeginDate: timesheet.weekBeginDate,
-						excludeTimesheetId: timesheet.id
-					})
-				: 0;
-
-			const breakdown = computeHoursBreakdown(
-				timesheet.totalHoursWorked || 0,
-				effectiveRate,
-				priorWeekHours
-			);
-			const amountInCents = breakdown.billableCents;
-
-			// Admin fee applies to regular hours only — overtime is exempt. A
-			// per-timesheet override set before approval wins over the platform
-			// setting; the snapshot freezes whichever won onto the row.
-			const adminFee = computeAdminFee({
-				regularCents: breakdown.regularCents,
-				overrideAmount: timesheet.adminFeeOverride,
-				overrideType: timesheet.adminFeeTypeOverride,
-				platformAmount: adminConfig.adminPaymentFee,
-				platformType: adminConfig.adminPaymentFeeType
-			});
-			const adminFeeCents = adminFee.adminFeeCents;
-
-			const finalAmt = Math.round(amountInCents + expensesTotalCents + adminFeeCents);
-			if (finalAmt <= 0) {
-				setFlash(
-					{
-						type: 'error',
-						message:
-							'Cannot approve timesheet: Invoice amount is $0.00. Please verify hours worked and hourly rate.'
-					},
-					event
-				);
-				// No revert needed — the status flip has not happened yet.
-				return fail(400, { error: 'Invoice amount must be greater than $0.00' });
-			}
-
-			const clientProfile = await getClientProfileById(timesheet.associatedClientId);
-			const isPaperBilling = clientProfile?.profile.clientInvoiceMethod === 'PAPER';
-
-			// A STRIPE-billed client must already have a customer. Checked BEFORE the
-			// flip for the same reason as the gates above: this is the failure admins
-			// hit most often, and after the flip it stranded the sheet APPROVED with
-			// no invoice and no way to retry.
-			const stripeCustomerId = isPaperBilling
-				? null
-				: await getClientSubscription(timesheet.associatedClientId);
-			if (!isPaperBilling && !stripeCustomerId) {
-				setFlash(
-					{
-						type: 'error',
-						message:
-							'Cannot approve: this client is billed via Stripe but has no Stripe customer yet. Open the client\'s page and use "Setup Customer", or switch the client to paper invoicing, then approve again.'
-					},
-					event
-				);
-				return fail(404, { error: 'No Stripe customer found for this client' });
-			}
-
-			// ---- The flip. Carries the fee snapshot in the same UPDATE.
-			// Remember the pre-flip status so a later failure restores it instead of
-			// relabelling a DISCREPANCY (or DRAFT) sheet as PENDING.
-			preFlipStatus = timesheet.status;
-			const overridden = await adminOverrideTimesheet(id, user.id, {
-				...timesheet,
-				...adminFee.snapshot
-			});
-			flipped = true;
-
-			// Only ever put the candidate/professional's name on the invoice.
-			const { candidate } = await getCandidateProfileById(overridden.associatedCandidateId);
-			const candidateName = `${candidate.user.firstName} ${candidate.user.lastName}`;
-
-			// Requisition rows carry only `disciplineId`; the memo shows the pair.
-			const discipline = await getDisciplineById(requisition.disciplineId);
-
-			// Billing contact — stamps `customerEmail` on the row (previously NULL on
-			// this path, which made the overdue-reminder cron skip it) and addresses
-			// the invoice-created email.
-			const billingRecipient = await resolveBillingRecipient(overridden.associatedClientId);
-
-			if (isPaperBilling) {
-				const effectiveRateDollars = effectiveRate ?? 0;
-
-				const paperInvoice = await createPaperInvoiceRecord(
-					{
-						clientId: overridden.associatedClientId,
-						amountInDollars: (finalAmt / 100).toFixed(2),
-						customerEmail: billingRecipient?.email ?? undefined,
-						dueDate: timesheetInvoiceDueDate(),
-						sourceType: 'timesheet',
-						timesheetId: overridden.id,
-						requisitionId: overridden.requisitionId ?? undefined,
-						candidateId: overridden.associatedCandidateId,
-						description: buildTimesheetInvoiceDescription({
-							candidateName,
-							companyName: clientProfile?.company?.companyName ?? null,
-							requisitionId: overridden.requisitionId ?? null,
-							timesheetId: overridden.id,
-							regularHours: breakdown.regularHours,
-							overtimeHours: breakdown.overtimeHours,
-							hasAdminFee: adminFeeCents > 0,
-							hasProcessingFee: false,
-							disciplineName: discipline?.name ?? null,
-							disciplineAbbreviation: discipline?.abbreviation ?? null
-						}),
-						lineItems: buildPaperLineItems({
-							regularHours: breakdown.regularHours,
-							overtimeHours: breakdown.overtimeHours,
-							regularCents: breakdown.regularCents,
-							overtimeCents: breakdown.overtimeCents,
-							effectiveRateDollars,
-							adminFeeCents,
-							hoursDescription: `Regular hours worked for ${candidateName}`,
-							expenses: approvedExpenses,
-							priorWeekHours
-						})
-					},
-					user.id
-				);
-
-				if (paperInvoice?.id) {
-					await notifyInvoiceCreated({
-						invoiceId: paperInvoice.id,
-						dueDate: paperInvoice.dueDate
-					});
-				}
-			} else {
-				// Resolved in pre-flight above, which already returned if it was absent;
-				// this only narrows the type. Throw rather than `return fail` so that
-				// if it ever DID fire after the flip, the catch below rolls the status
-				// back instead of stranding the sheet APPROVED with no invoice.
-				if (!stripeCustomerId) {
-					throw new Error('Stripe customer disappeared between pre-flight and invoicing');
-				}
-
-				const baseLineItems = buildStripeLineItems({
-					regularHours: breakdown.regularHours,
-					regularCents: breakdown.regularCents,
-					overtimeCents: breakdown.overtimeCents,
-					overtimeHours: breakdown.overtimeHours,
-					effectiveRateDollars: effectiveRate ?? 0,
-					adminFeeCents,
-					hoursDescription: `Regular hours worked for ${candidateName}`,
-					expenses: approvedExpenses,
-					priorWeekHours
-				});
-				// Appends a card processing fee (3%) only for card-paying clients.
-				const lineItems = await withCardProcessingFee(stripeCustomerId, baseLineItems);
-				const hasProcessingFee = lineItems.length > baseLineItems.length;
-
-				const stripeInvoice = await createStripeInvoice(
-					stripeCustomerId,
-					lineItems,
-					{ userId: user.id, timesheetId: overridden.id, clientId: overridden.associatedClientId },
-					buildTimesheetInvoiceDescription({
-						candidateName,
-						companyName: clientProfile?.company?.companyName ?? null,
-						requisitionId: overridden.requisitionId ?? null,
-						timesheetId: overridden.id,
-						regularHours: breakdown.regularHours,
-						overtimeHours: breakdown.overtimeHours,
-						hasAdminFee: adminFeeCents > 0,
-						hasProcessingFee,
-						disciplineName: discipline?.name ?? null,
-						disciplineAbbreviation: discipline?.abbreviation ?? null
-					}),
-					timesheetInvoiceDueDate()
-				);
-
-				const invoiceRow = await createInvoiceRecord(
-					{
-						clientId: overridden.associatedClientId,
-						timesheet: overridden,
-						stripeInvoice,
-						amountInDollars: (stripeInvoice.amount_due / 100).toFixed(2)
-					},
-					user.id
-				);
-
-				if (invoiceRow?.id) {
-					await notifyInvoiceCreated({
-						invoiceId: invoiceRow.id,
-						hostedUrl: stripeInvoice.hosted_invoice_url,
-						dueDate: invoiceRow.dueDate
-					});
-				}
-			}
-
+		// Override is approval that may also start from DRAFT/REJECTED. It goes
+		// through the ONE shared approve-and-invoice path so it gets the same
+		// per-sheet lock, compare-and-set flip, already-invoiced check and Stripe
+		// idempotency — it used to carry its own copy of the billing code with none
+		// of those, which is one way a sheet could be invoiced more than once.
+		const result = await approveAndInvoiceTimesheet(id, { actorUserId: user.id, override: true });
+		if (result.ok) {
 			setFlash({ type: 'success', message: 'Timesheet approved' }, event);
-			return { success: true, message: 'Timesheet approved', overridden };
-		} catch (err) {
-			// If the flip happened and invoice generation then threw, revert so the
-			// sheet isn't stranded APPROVED-without-invoice (which the "cannot
-			// override an approved timesheet" guard would otherwise block from
-			// retry). A pre-flight throw wrote nothing, so there is nothing to undo.
-			// Mirrors approveAndInvoiceTimesheet.
-			if (flipped) {
-				await revertTimesheetToPending(
-					id,
-					user.id,
-					preFlipStatus === 'DISCREPANCY' ? 'DISCREPANCY' : 'PENDING'
-				);
-			}
-			logger.error('timesheet adminOverride failed', {
-				error: err,
-				timesheetId: id,
-				distinctId: user.id
-			});
-			setFlash({ type: 'error', message: 'Error overriding timesheet' }, event);
-			return { success: false };
+			return { success: true, message: 'Timesheet approved', overridden: result.timesheet };
 		}
+
+		const message =
+			result.reason === 'NOT_PENDING'
+				? 'Cannot override an approved or void timesheet.'
+				: result.reason === 'UNFINISHED_WORKDAYS'
+					? `Cannot approve yet: ${result.unfinishedCount} shift(s) on this timesheet have not ended.`
+					: result.reason === 'PENDING_EXPENSES'
+						? `Cannot approve timesheet: ${result.pendingExpenseCount} expense(s) still pending review.`
+						: result.reason === 'ZERO_AMOUNT'
+							? 'Cannot approve timesheet: Invoice amount is $0.00. Please verify hours worked and hourly rate.'
+							: result.reason === 'NO_STRIPE_CUSTOMER'
+								? 'Cannot approve: this client is billed via Stripe but has no Stripe customer yet. Open the client\'s page and use "Setup Customer", or switch the client to paper invoicing, then approve again.'
+								: result.reason === 'NO_REQUISITION'
+									? 'Cannot approve: the requisition this timesheet belongs to no longer exists.'
+									: result.reason === 'NOT_FOUND'
+										? 'Timesheet not found.'
+										: result.reason === 'IN_PROGRESS'
+											? 'This timesheet is already being approved. Refresh in a moment.'
+											: result.reason === 'ALREADY_INVOICED'
+												? `Already invoiced (${result.existingInvoiceNumbers?.join(', ') ?? 'existing invoice'}). Nothing was charged again.`
+												: 'Error overriding timesheet — check the server logs. No duplicate invoice was created.';
+		setFlash({ type: 'error', message }, event);
+		return fail(result.reason === 'ERROR' ? 500 : 400, { error: message });
 	},
 	markWagesPaid: async (event: RequestEvent) => {
 		const user = event.locals.user;
