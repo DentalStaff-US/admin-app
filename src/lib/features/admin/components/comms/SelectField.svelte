@@ -8,9 +8,12 @@
 
 	let {
 		id,
-		value = $bindable(''),
+		// No fallback: superforms hands optional fields over as `undefined`, and
+		// Svelte 5 throws on `bind:value={undefined}` into a prop with a fallback
+		// (props_invalid_value), which blanked the whole create page.
+		value = $bindable(),
 		options,
-		placeholder = 'Any',
+		placeholder,
 		label,
 		class: className
 	}: {
@@ -24,6 +27,9 @@
 	} = $props();
 
 	const selected = $derived(options.find((o) => o.value === (value ?? '')));
+	// Never claim "Any" unless "Any" is a real choice: the placeholder is the
+	// list's own '' option when it has one, otherwise a neutral prompt.
+	const shownPlaceholder = $derived(placeholder ?? options.find((o) => o.value === '')?.label ?? 'Select…');
 </script>
 
 <Select.Root
@@ -31,7 +37,7 @@
 	onSelectedChange={(next) => (value = (next?.value as string | undefined) ?? '')}
 >
 	<Select.Trigger {id} aria-label={label} class={cn('bg-background', className)}>
-		<Select.Value {placeholder} />
+		<Select.Value placeholder={shownPlaceholder} />
 	</Select.Trigger>
 	<Select.Content class="max-h-72 overflow-y-auto">
 		{#each options as option (option.value)}

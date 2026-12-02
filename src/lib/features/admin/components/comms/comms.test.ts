@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	campaignPending,
+	campaignSender,
+	hasCampaignFilters,
+	readCampaignListQuery,
 	canCancelCampaign,
 	canRetryCampaign,
 	exportHref,
@@ -60,5 +63,62 @@ describe('record history URL', () => {
 	it('shortens long ids', () => {
 		expect(shortId('abc')).toBe('abc');
 		expect(shortId('0123456789abcdefghijkl')).toBe('0123456789abcdefgh…');
+	});
+});
+
+describe('readCampaignListQuery', () => {
+	const read = (qs: string) => readCampaignListQuery(new URL(`http://x/admin/menu/mass-notifications${qs}`));
+
+	it('defaults to admin-sent, newest first, page 1', () => {
+		expect(read('')).toEqual({
+			source: 'manual',
+			status: '',
+			audience: '',
+			channel: '',
+			search: '',
+			sort: { column: 'created', direction: 'desc' },
+			page: 1
+		});
+	});
+
+	it('reads every allowed param', () => {
+		expect(read('?source=automated&status=stopped&audience=CLIENT&channel=EMAIL&q=%20clawback%20&sort=total&dir=asc&page=3')).toEqual({
+			source: 'automated',
+			status: 'stopped',
+			audience: 'CLIENT',
+			channel: 'EMAIL',
+			search: 'clawback',
+			sort: { column: 'total', direction: 'asc' },
+			page: 3
+		});
+	});
+
+	it('ignores values outside the allowlists', () => {
+		const q = read('?source=everyone&status=SENT&audience=ADMIN&channel=FAX&sort=body&page=-2');
+		expect(q.source).toBe('manual');
+		expect(q.status).toBe('');
+		expect(q.audience).toBe('');
+		expect(q.channel).toBe('');
+		expect(q.sort.column).toBe('created');
+		expect(q.page).toBe(1);
+	});
+
+	it('caps the search term', () => {
+		expect(read(`?q=${'a'.repeat(300)}`).search).toHaveLength(100);
+	});
+});
+
+describe('hasCampaignFilters', () => {
+	it('ignores the source tab and sort', () => {
+		expect(hasCampaignFilters({ status: '', audience: '', channel: '', search: '' })).toBe(false);
+		expect(hasCampaignFilters({ status: '', audience: '', channel: 'SMS', search: '' })).toBe(true);
+	});
+});
+
+describe('campaignSender', () => {
+	it('labels cron nudges, authors and deleted authors', () => {
+		expect(campaignSender({ createdBy: null, createdByName: null })).toBe('Automated');
+		expect(campaignSender({ createdBy: 'u1', createdByName: 'Shannon Carter' })).toBe('Shannon Carter');
+		expect(campaignSender({ createdBy: 'u1', createdByName: null })).toBe('Deleted user');
 	});
 });
