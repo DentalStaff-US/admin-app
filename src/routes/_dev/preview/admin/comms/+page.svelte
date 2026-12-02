@@ -17,6 +17,7 @@
 		ExportList,
 		MassNotificationForm,
 		RecordHistoryTable,
+		readCampaignListQuery,
 		type CampaignRecipientRow,
 		type CampaignRow
 	} from '$features/admin';
@@ -27,11 +28,11 @@
 	const day = 864e5;
 	const now = Date.now();
 	const campaigns: CampaignRow[] = [
-		{ id: 'c1', name: 'November RDH re-engagement', audience: 'CANDIDATE', channel: 'SMS', status: 'SENDING', subject: null, body: 'Hi {{firstName}}, Tampa practices posted 14 hygiene shifts for next week. Open the app to claim one.', recipientCount: 412, sentCount: 268, failedCount: 6, createdAt: new Date(now - 2 * 36e5) },
+		{ id: 'c1', name: 'November RDH re-engagement', createdBy: 'u1', createdByName: 'Shannon Carter', audience: 'CANDIDATE', channel: 'SMS', status: 'SENDING', subject: null, body: 'Hi {{firstName}}, Tampa practices posted 14 hygiene shifts for next week. Open the app to claim one.', recipientCount: 412, sentCount: 268, failedCount: 6, createdAt: new Date(now - 2 * 36e5) },
 		{ id: 'c2', name: 'Holiday hours reminder', audience: 'CLIENT', channel: 'EMAIL', status: 'COMPLETED', subject: 'Posting shifts over the holidays', body: 'Hello {{firstName}},\n\nPost holiday coverage by Dec 1 so we can match you early.', recipientCount: 86, sentCount: 83, failedCount: 3, createdAt: new Date(now - 6 * day) },
 		{ id: 'c3', name: 'Clawback notice — Q3', audience: 'CLIENT', channel: 'EMAIL', status: 'CANCELLED', subject: 'About your Q3 invoice', body: '…', recipientCount: 12, sentCount: 4, failedCount: 0, createdAt: new Date(now - 20 * day) },
 		{ id: 'c4', name: 'Assistant licence renewal nudge', audience: 'CANDIDATE', channel: 'EMAIL', status: 'FAILED', subject: 'Your licence expires soon', body: '…', recipientCount: 30, sentCount: 0, failedCount: 30, createdAt: new Date(now - 40 * day) },
-		{ id: 'c5', name: 'Draft: spring open house', audience: 'CANDIDATE', channel: 'SMS', status: 'DRAFT', subject: null, body: '…', recipientCount: 0, sentCount: 0, failedCount: 0, createdAt: new Date(now - 41 * day) }
+		{ id: 'c5', name: 'Draft: spring open house', createdBy: null, audience: 'CANDIDATE', channel: 'SMS', status: 'DRAFT', subject: null, body: '…', recipientCount: 0, sentCount: 0, failedCount: 0, createdAt: new Date(now - 41 * day) }
 	];
 	const recipients: CampaignRecipientRow[] = [
 		{ id: 'r1', firstName: 'Maria', lastName: 'Lopez', toAddress: '+1 813 555 0142', status: 'SENT', sentAt: new Date(now - 36e5), error: null },
@@ -46,6 +47,7 @@
 		{ id: 'a3', createdAt: new Date(now - 3 * 36e5), action: 'IMPERSONATE_START', entityType: 'USERS', entityId: 'u2', userId: 'u1', actorName: 'Shannon Carter', actorEmail: 'shannon@dtstaffing.com', actorRole: 'SUPERADMIN', impersonatedBy: null, impersonatorName: null, source: 'ADMIN_APP', ipAddress: '73.12.44.9', userAgent: null, requestPath: null, metadata: null, changes: null },
 		{ id: 'a4', createdAt: new Date(now - day), action: 'VOID', entityType: 'INVOICES', entityId: 'in_1QbX92Lk', userId: 'u3', actorName: 'Maria Lopez', actorEmail: 'maria@example.com', actorRole: 'CANDIDATE', impersonatedBy: 'u1', impersonatorName: 'Shannon Carter', source: 'CANDIDATE_APP', ipAddress: null, userAgent: null, requestPath: null, metadata: { reason: 'Duplicate' }, changes: null }
 	];
+	const listQuery = readCampaignListQuery(new URL('http://x/?page=2'));
 	const none = { search: '', startDate: '', endDate: '', entityType: '', action: '', role: '', source: '' };
 
 	const formData = {
@@ -57,8 +59,11 @@
 			constraints: {},
 			data: {
 				name: '', audience: 'CANDIDATE', channel: 'SMS', subject: '', body: '', applyRecipientSelection: false,
-				selectedRecipientKeys: [], staleOnly: false, filterName: '', filterEmail: '', filterPhone: '', filterStatus: '',
-				createdFrom: '', createdTo: '', disciplineId: '', experienceLevelId: ''
+				selectedRecipientKeys: [], staleOnly: false,
+				// Optional filters arrive undefined from superValidate, exactly like the real page.
+				filterName: undefined, filterEmail: undefined, filterPhone: undefined, filterStatus: undefined,
+				createdFrom: undefined, createdTo: undefined, disciplineId: undefined, experienceLevelId: undefined,
+				paymentType: undefined, clientRecipientTarget: undefined
 			}
 		} as any,
 		disciplines: [{ id: 'd1', name: 'Dental Hygienist' }, { id: 'd2', name: 'Dental Assistant' }, { id: 'd3', name: 'Front Office' }],
@@ -83,8 +88,8 @@
 			<PageHeader title="Mass notifications" description="Targeted SMS and email campaigns to professionals and practices.">
 				{#snippet actions()}<Button href="?view=create">New mass notification</Button>{/snippet}
 			</PageHeader>
-			<CampaignTable {campaigns} />
-			<CampaignTable campaigns={[]} />
+			<CampaignTable {campaigns} total={57} counts={{ manual: 57, automated: 212, all: 269 }} query={listQuery} pageSize={25} />
+			<CampaignTable campaigns={[]} total={0} counts={{ manual: 0, automated: 0, all: 0 }} query={listQuery} pageSize={25} />
 		</Page>
 	{:else if view === 'detail'}
 		<Page>

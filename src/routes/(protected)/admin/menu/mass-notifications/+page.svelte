@@ -14,5 +14,11 @@
 	>
 		{#snippet actions()}<Button href="/admin/menu/mass-notifications/create">New mass notification</Button>{/snippet}
 	</PageHeader>
-	<CampaignTable campaigns={data.campaigns} />
+	<CampaignTable
+		campaigns={data.campaigns}
+		total={data.total}
+		counts={data.counts}
+		query={data.query}
+		pageSize={data.pageSize}
+	/>
 </Page>
