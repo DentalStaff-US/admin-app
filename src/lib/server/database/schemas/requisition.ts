@@ -248,6 +248,9 @@ export const invoiceTable = pgTable(
 		stripeStatus: text('stripe_status'), // Original Stripe status for reference
 		stripePdfUrl: text('stripe_pdf_url'), // Maps to 'invoice_pdf'
 		stripeHostedUrl: text('stripe_hosted_url'), // Maps to 'hosted_invoice_url'
+		// When we last copied this row from a live Stripe read. Older reads never
+		// overwrite newer ones (webhooks can arrive out of order).
+		stripeSyncedAt: timestamp('stripe_synced_at', { withTimezone: true, mode: 'date' }),
 
 		// Invoice details
 		invoiceNumber: text('invoice_number').notNull().unique(),
