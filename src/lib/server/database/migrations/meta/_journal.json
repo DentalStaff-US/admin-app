@@ -533,6 +533,13 @@
       "when": 1796194464976,
       "tag": "0075_special_sunspot",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796330692686,
+      "tag": "0076_wooden_juggernaut",
+      "breakpoints": true
     }
   ]
 }
