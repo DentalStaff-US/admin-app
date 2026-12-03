@@ -37,8 +37,20 @@ export async function createStripeInvoice(
 	lineItems: StripeInvoiceLineItemInput[],
 	metadata: Stripe.MetadataParam = {},
 	additionalNotes?: string,
-	dueDate?: Date | string
+	dueDate?: Date | string,
+	opts: {
+		/**
+		 * Base key for Stripe idempotency. Every write in this function derives its
+		 * own key from it (`:create`, `:item:<n>`, `:finalize`), so a retried or
+		 * concurrent call with the same base gets back the SAME invoice instead of
+		 * minting a second payable one. Callers derive it from the thing being
+		 * billed (e.g. the timesheet approval), never from the clock.
+		 */
+		idempotencyKey?: string;
+	} = {}
 ): Promise<Stripe.Invoice> {
+	const key = (suffix: string) =>
+		opts.idempotencyKey ? { idempotencyKey: `${opts.idempotencyKey}:${suffix}` } : undefined;
 	if (!stripeCustomerId) {
 		throw new Error('Stripe customer ID is required');
 	}
@@ -72,11 +84,11 @@ export async function createStripeInvoice(
 			auto_advance: false,
 			metadata,
 			description: additionalNotes || 'Invoice for services rendered'
-		});
+		}, key('create'));
 		invoiceId = invoice.id;
 
 		stage = 'create_invoice_items';
-		for (const item of lineItems) {
+		for (const [index, item] of lineItems.entries()) {
 			// Hours lines carry quantity (possibly fractional) + the per-hour rate:
 			// bill as quantity_decimal × unit_amount so Stripe shows "37.5 × $40"
 			// like the paper invoice. Requires the newer API version, set per call.
@@ -97,7 +109,10 @@ export async function createStripeInvoice(
 					metadata: item.category ? { category: item.category } : undefined
 				};
 				try {
-					await stripe.invoiceItems.create(params, { apiVersion: DECIMAL_QTY_API_VERSION });
+					await stripe.invoiceItems.create(params, {
+						apiVersion: DECIMAL_QTY_API_VERSION,
+						...key(`item:${index}`)
+					});
 				} catch (decimalErr) {
 					// Never let the decimal-quantity path hard-fail invoice creation (which
 					// would revert timesheet approval). On ANY error — precision, a
@@ -109,14 +124,17 @@ export async function createStripeInvoice(
 						description: item.description,
 						metadata: item.category ? { category: item.category } : undefined
 					});
-					await stripe.invoiceItems.create({
-						invoice: invoice.id,
-						customer: stripeCustomerId,
-						amount: item.amountInCents,
-						currency: item.currency || 'usd',
-						description: item.description || 'Service',
-						metadata: item.category ? { category: item.category } : undefined
-					});
+					await stripe.invoiceItems.create(
+						{
+							invoice: invoice.id,
+							customer: stripeCustomerId,
+							amount: item.amountInCents,
+							currency: item.currency || 'usd',
+							description: item.description || 'Service',
+							metadata: item.category ? { category: item.category } : undefined
+						},
+						key(`item:${index}:lump`)
+					);
 				}
 			} else if (item.quantity != null && item.quantity > 1) {
 				// Legacy safety net: a caller passed quantity but no explicit unit
@@ -129,7 +147,7 @@ export async function createStripeInvoice(
 					currency: item.currency || 'usd',
 					description: item.description || 'Service',
 					metadata: item.category ? { category: item.category } : undefined
-				});
+				}, key(`item:${index}`));
 			} else {
 				// Single-unit charges (expenses, admin fee): one lump amount.
 				await stripe.invoiceItems.create({
@@ -139,12 +157,16 @@ export async function createStripeInvoice(
 					currency: item.currency || 'usd',
 					description: item.description || 'Service',
 					metadata: item.category ? { category: item.category } : undefined
-				});
+				}, key(`item:${index}`));
 			}
 		}
 
 		stage = 'finalize_invoice';
-		const finalizedInvoice = await stripe.invoices.finalizeInvoice(invoice.id);
+		const finalizedInvoice = await stripe.invoices.finalizeInvoice(
+			invoice.id,
+			{},
+			key('finalize')
+		);
 
 		// NOTE: we deliberately do NOT call `stripe.invoices.sendInvoice` here.
 		// Stripe would mail the invoice to `customer.email`, which is the account
@@ -177,8 +199,48 @@ export async function createStripeInvoice(
 			stripe_param: stripeError?.param,
 			metadata
 		});
+		// Hand the half-built invoice's id to the caller so it can discard it
+		// (delete the draft / void the finalized one) instead of leaving a payable
+		// orphan behind. See discardStripeInvoice.
+		if (invoiceId && error && typeof error === 'object') {
+			(error as { stripeInvoiceId?: string }).stripeInvoiceId = invoiceId;
+		}
 		throw error;
 	}
+}
+
+/** The Stripe invoice id a failed createStripeInvoice left behind, if any. */
+export function stripeInvoiceIdFromError(err: unknown): string | null {
+	if (err && typeof err === 'object' && 'stripeInvoiceId' in err) {
+		const id = (err as { stripeInvoiceId?: unknown }).stripeInvoiceId;
+		return typeof id === 'string' ? id : null;
+	}
+	return null;
+}
+
+/**
+ * Make a Stripe invoice we no longer want unpayable: delete it while it is a
+ * draft, void it once finalized. No-op when it is already void. THROWS when it
+ * is paid (or partly paid) — that money needs a refund, which is a human call —
+ * and on any Stripe error, so the caller never assumes an orphan is gone when
+ * it isn't.
+ */
+export async function discardStripeInvoice(
+	stripeInvoiceId: string
+): Promise<'deleted' | 'voided' | 'already_void'> {
+	const invoice = await stripe.invoices.retrieve(stripeInvoiceId);
+	if (invoice.status === 'void') return 'already_void';
+	if (invoice.status === 'draft') {
+		await stripe.invoices.del(stripeInvoiceId);
+		return 'deleted';
+	}
+	if (invoice.status === 'paid' || (invoice.amount_paid ?? 0) > 0) {
+		throw new Error(
+			`Stripe invoice ${stripeInvoiceId} has already collected money — refund it, don't discard it`
+		);
+	}
+	await stripe.invoices.voidInvoice(stripeInvoiceId);
+	return 'voided';
 }
 
 /**

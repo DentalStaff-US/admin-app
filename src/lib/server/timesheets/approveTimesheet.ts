@@ -16,12 +16,20 @@ import {
 	getTimesheetById,
 	getUnfinishedWorkdaysForTimesheet,
 	listTimesheetExpenses,
+	getLiveInvoicesForTimesheet,
 	revertTimesheetToPending
 } from '$lib/server/database/queries/requisitions';
 import { getCandidateProfileById } from '$lib/server/database/queries/candidates';
 import { getClientProfileById, getClientSubscription } from '$lib/server/database/queries/clients';
 import { getDisciplineById } from '$lib/server/database/queries/disciplines';
-import { createStripeInvoice, withCardProcessingFee } from '$lib/server/stripe';
+import {
+	createStripeInvoice,
+	discardStripeInvoice,
+	stripeInvoiceIdFromError,
+	withCardProcessingFee
+} from '$lib/server/stripe';
+import { findLiveStripeInvoicesForTimesheet } from '$lib/server/payments/stripeLiveState';
+import { tryWithAdvisoryLock } from '$lib/server/jobs/withAdvisoryLock';
 import { resolveBillingRecipient } from '$lib/server/billing/recipients';
 import { notifyInvoiceCreated } from '$lib/server/notifications/transactional';
 import { writeActionHistory } from '$lib/server/database/queries/admin';
@@ -289,10 +297,21 @@ export type ApproveTimesheetResult =
 				| 'ZERO_AMOUNT'
 				| 'NO_STRIPE_CUSTOMER'
 				| 'NO_REQUISITION'
+				// Another request is approving this same sheet right now.
+				| 'IN_PROGRESS'
+				// A live (non-void) invoice already bills this sheet, in our DB or in Stripe.
+				| 'ALREADY_INVOICED'
 				| 'ERROR';
 			pendingExpenseCount?: number;
 			unfinishedCount?: number;
+			existingInvoiceNumbers?: string[];
 	  };
+
+type ApprovableStatus = 'DRAFT' | 'PENDING' | 'DISCREPANCY' | 'REJECTED';
+const NORMAL_APPROVABLE: ApprovableStatus[] = ['PENDING', 'DISCREPANCY'];
+// Admin override is a correction path: it may also approve a sheet that was
+// never submitted (DRAFT) or was rejected.
+const OVERRIDE_APPROVABLE: ApprovableStatus[] = ['DRAFT', 'PENDING', 'DISCREPANCY', 'REJECTED'];
 
 /**
  * Single source of truth for approving a timesheet and generating its invoice.
@@ -312,13 +331,40 @@ export type ApproveTimesheetResult =
  */
 export async function approveAndInvoiceTimesheet(
 	timesheetId: string,
-	opts: { actorUserId: string | null; autoApproved?: { submittedAt: Date } }
+	opts: ApproveOptions
+): Promise<ApproveTimesheetResult> {
+	// One approval per sheet at a time, across every path (timesheet page,
+	// dashboard, admin override, auto-approval cron) and every web replica. A
+	// second request that arrives while the first is still talking to Stripe
+	// gets IN_PROGRESS instead of billing the sheet again.
+	const result = await tryWithAdvisoryLock(`timesheet-invoice:${timesheetId}`, () =>
+		approveAndInvoiceLocked(timesheetId, opts)
+	);
+	return result ?? { ok: false, reason: 'IN_PROGRESS' };
+}
+
+type ApproveOptions = {
+	actorUserId: string | null;
+	autoApproved?: { submittedAt: Date };
+	/** Admin override: may approve DRAFT/REJECTED sheets; audited as an override. */
+	override?: boolean;
+};
+
+async function approveAndInvoiceLocked(
+	timesheetId: string,
+	opts: ApproveOptions
 ): Promise<ApproveTimesheetResult> {
 	const { actorUserId } = opts;
+	const allowedFrom = opts.override ? OVERRIDE_APPROVABLE : NORMAL_APPROVABLE;
 	// Set once the status flip has been written, so the catch knows whether a
 	// rollback is needed and what status to restore.
 	let flipped = false;
-	let preFlipStatus: 'PENDING' | 'DISCREPANCY' = 'PENDING';
+	let preFlipStatus: ApprovableStatus = 'PENDING';
+	// Set as soon as Stripe has an invoice for this approval, and once our row
+	// for it exists — the catch uses these to make sure a failure never leaves a
+	// payable Stripe invoice behind a sheet that can be approved (= billed) again.
+	let createdStripeInvoiceId: string | null = null;
+	let invoiceRowCreated = false;
 	try {
 		const [adminConfig] = await db.select().from(adminConfigTable).limit(1);
 
@@ -339,10 +385,23 @@ export async function approveAndInvoiceTimesheet(
 		// Only a submitted sheet can be approved — never skip PENDING. A DRAFT must
 		// be submitted first; an already-APPROVED/VOID sheet can't be re-approved.
 		// (DISCREPANCY is allowed: admin can approve a flagged sheet directly.)
-		if (preApproval.status !== 'PENDING' && preApproval.status !== 'DISCREPANCY') {
+		if (!allowedFrom.includes(preApproval.status as ApprovableStatus)) {
 			return { ok: false, reason: 'NOT_PENDING' };
 		}
-		preFlipStatus = preApproval.status;
+		preFlipStatus = preApproval.status as ApprovableStatus;
+
+		// A timesheet is billed exactly once. Refuse if a live invoice already
+		// exists for it — in our DB, or in Stripe itself (Stripe is the source of
+		// truth: an earlier failed approval may have left a Stripe invoice with
+		// no row of ours).
+		const existing = await getLiveInvoicesForTimesheet(timesheetId);
+		if (existing.length > 0) {
+			return {
+				ok: false,
+				reason: 'ALREADY_INVOICED',
+				existingInvoiceNumbers: existing.map((i) => i.invoiceNumber)
+			};
+		}
 		const unfinishedWorkdays = await getUnfinishedWorkdaysForTimesheet(preApproval.id);
 		if (unfinishedWorkdays.length > 0) {
 			return {
@@ -413,6 +472,29 @@ export async function approveAndInvoiceTimesheet(
 		if (!isPaperBilling && !stripeCustomerId) {
 			return { ok: false, reason: 'NO_STRIPE_CUSTOMER' };
 		}
+		if (!isPaperBilling) {
+			try {
+				const inStripe = await findLiveStripeInvoicesForTimesheet(timesheetId);
+				if (inStripe.length > 0) {
+					logger.error('approve refused: Stripe already has a live invoice for this timesheet', {
+						timesheetId,
+						stripeInvoiceIds: inStripe.map((i) => i.id)
+					});
+					return {
+						ok: false,
+						reason: 'ALREADY_INVOICED',
+						existingInvoiceNumbers: inStripe.map((i) => i.number ?? i.id!)
+					};
+				}
+			} catch (error) {
+				// Search is a supplement to the DB check + lock + compare-and-set
+				// flip; don't block every approval when it's unavailable.
+				logger.error('stripe invoice search failed during approve pre-flight', {
+					error,
+					timesheetId
+				});
+			}
+		}
 
 		// Only ever put the candidate/professional's name on the invoice.
 		const { candidate } = await getCandidateProfileById(preApproval.associatedCandidateId);
@@ -429,7 +511,14 @@ export async function approveAndInvoiceTimesheet(
 
 		// ---- Commit: flip the status. Anything that throws from here on is rolled
 		// back to the pre-flip status in the catch below.
-		const timesheet = await approveTimesheetStatus(timesheetId, actorUserId, adminFee.snapshot);
+		const timesheet = await approveTimesheetStatus(timesheetId, actorUserId, adminFee.snapshot, {
+			allowedFrom,
+			override: opts.override
+		});
+		if (!timesheet) {
+			// Someone else flipped it between our read and our write.
+			return { ok: false, reason: 'NOT_PENDING' };
+		}
 		flipped = true;
 
 		if (isPaperBilling) {
@@ -470,12 +559,10 @@ export async function approveAndInvoiceTimesheet(
 				},
 				actorUserId
 			);
+			invoiceRowCreated = true;
 
 			if (paperInvoice?.id) {
-				await notifyInvoiceCreated({
-					invoiceId: paperInvoice.id,
-					dueDate: paperInvoice.dueDate
-				});
+				await notifyCreatedSafely({ invoiceId: paperInvoice.id, dueDate: paperInvoice.dueDate });
 			}
 		} else {
 			const baseLineItems = buildStripeLineItems({
@@ -514,8 +601,14 @@ export async function approveAndInvoiceTimesheet(
 					disciplineName: discipline?.name ?? null,
 					disciplineAbbreviation: discipline?.abbreviation ?? null
 				}),
-				timesheetInvoiceDueDate()
+				timesheetInvoiceDueDate(),
+				{
+					// Unique per approval (the flip's timestamp), identical across any
+					// retry within it — Stripe returns the same invoice, never a second.
+					idempotencyKey: `timesheet-invoice:${timesheet.id}:${timesheet.approvedAt?.getTime() ?? 0}`
+				}
 			);
+			createdStripeInvoiceId = stripeInvoice.id ?? null;
 
 			const invoiceRow = await createInvoiceRecord(
 				{
@@ -526,11 +619,12 @@ export async function approveAndInvoiceTimesheet(
 				},
 				actorUserId
 			);
+			invoiceRowCreated = true;
 
 			// Stripe no longer mails the invoice itself (see createStripeInvoice) —
 			// we own delivery so it reaches the billing contact, not the login email.
 			if (invoiceRow?.id) {
-				await notifyInvoiceCreated({
+				await notifyCreatedSafely({
 					invoiceId: invoiceRow.id,
 					hostedUrl: stripeInvoice.hosted_invoice_url,
 					dueDate: invoiceRow.dueDate
@@ -569,18 +663,71 @@ export async function approveAndInvoiceTimesheet(
 
 		return { ok: true, timesheet };
 	} catch (err) {
-		// Only roll back a sheet we actually flipped; a pre-flight throw (e.g. a
-		// candidate lookup 404) must not write anything. Restore the pre-flip
-		// status so a DISCREPANCY sheet isn't silently relabelled PENDING.
-		if (flipped) {
-			await revertTimesheetToPending(timesheetId, actorUserId, preFlipStatus);
-		}
+		const orphanStripeId = createdStripeInvoiceId ?? stripeInvoiceIdFromError(err);
 		logger.error('approveAndInvoiceTimesheet failed', {
 			error: err,
 			timesheetId,
 			actorUserId,
-			flipped
+			flipped,
+			stripeInvoiceId: orphanStripeId,
+			invoiceRowCreated
 		});
+
+		// The sheet is billed (our row exists): the failure was after the fact
+		// (e.g. the auto-approval audit row). Reverting would make it billable a
+		// second time — leave it APPROVED.
+		if (invoiceRowCreated) return { ok: false, reason: 'ERROR' };
+
+		// Only roll back a sheet we actually flipped; a pre-flight throw (e.g. a
+		// candidate lookup 404) must not write anything.
+		if (!flipped) return { ok: false, reason: 'ERROR' };
+
+		// Stripe has an invoice we have no row for. Make it unpayable BEFORE the
+		// sheet becomes approvable again, or the retry bills it twice.
+		if (orphanStripeId) {
+			try {
+				const outcome = await discardStripeInvoice(orphanStripeId);
+				logger.info('discarded orphan Stripe invoice after failed approval', {
+					timesheetId,
+					stripeInvoiceId: orphanStripeId,
+					outcome
+				});
+			} catch (discardErr) {
+				// Can't prove the orphan is dead — keep the sheet APPROVED so nothing
+				// re-bills it, and shout. An admin has to resolve it in Stripe.
+				logger.error('ORPHANED STRIPE INVOICE: failed approval could not discard it', {
+					error: discardErr,
+					timesheetId,
+					stripeInvoiceId: orphanStripeId
+				});
+				return { ok: false, reason: 'ERROR' };
+			}
+		}
+
+		// Restore the pre-flip status so a DISCREPANCY sheet isn't silently
+		// relabelled PENDING. (A DRAFT/REJECTED override rolls back to PENDING, as
+		// the override action always has.)
+		await revertTimesheetToPending(
+			timesheetId,
+			actorUserId,
+			preFlipStatus === 'DISCREPANCY' ? 'DISCREPANCY' : 'PENDING'
+		);
 		return { ok: false, reason: 'ERROR' };
+	}
+}
+
+/**
+ * The invoice-created email is sent AFTER the sheet is billed. A mail failure
+ * must never roll the approval back — that is exactly how a sheet used to end
+ * up re-approvable with a live, payable invoice already out there.
+ */
+async function notifyCreatedSafely(args: Parameters<typeof notifyInvoiceCreated>[0]) {
+	try {
+		await notifyInvoiceCreated(args);
+	} catch (error) {
+		logger.error('invoice-created notification failed (invoice stands)', {
+			error,
+			invoiceId: args.invoiceId
+		});
 	}
 }

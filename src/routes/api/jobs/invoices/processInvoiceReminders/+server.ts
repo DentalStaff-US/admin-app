@@ -1,10 +1,8 @@
-import db from '$lib/server/database/drizzle';
-import { eq, and, lt } from 'drizzle-orm';
-import { invoiceTable } from '$lib/server/database/schemas/requisition';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { CRON_SECRET } from '$env/static/private';
-import { notifyOverdueInvoice } from '$lib/server/notifications/transactional';
 import { verifyJobRequest } from '$lib/server/jobs/sign';
+import { tryWithAdvisoryLock } from '$lib/server/jobs/withAdvisoryLock';
+import { sendOverdueInvoiceReminders } from '$lib/server/invoices/overdueReminders';
 import { logger } from '$lib/server/logger';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -13,41 +11,18 @@ export const POST: RequestHandler = async ({ request }) => {
 		return new Response(`Unauthorized: ${verified.reason}`, { status: 401 });
 	}
 	try {
-		const today = new Date();
-		today.setHours(0, 0, 0, 0);
-
-		const overdueInvoices = await db
-			.select()
-			.from(invoiceTable)
-			.where(and(eq(invoiceTable.status, 'open'), lt(invoiceTable.dueDate, today)));
-
-		let notified = 0;
-		const failures: Array<{ invoiceId: string; error: string }> = [];
-
-		// Per-invoice failures shouldn't kill the whole batch — keep going and report at end.
-		for (const invoice of overdueInvoices) {
-			try {
-				await notifyOverdueInvoice(invoice);
-				notified++;
-			} catch (err) {
-				logger.error('processInvoiceReminders notify failed', {
-					error: err,
-					invoiceId: invoice.id
-				});
-				failures.push({
-					invoiceId: invoice.id,
-					error: err instanceof Error ? err.message : String(err)
-				});
-			}
-		}
+		const run = await tryWithAdvisoryLock('job:processInvoiceReminders', () =>
+			sendOverdueInvoiceReminders()
+		);
+		if (!run) return json({ success: true, skipped: 'already running' });
 
 		logger.event('cron_processInvoiceReminders_completed', {
-			overdue_count: overdueInvoices.length,
-			notified,
-			failure_count: failures.length
+			overdue_count: run.overdue,
+			notified: run.notified,
+			skipped: run.skipped,
+			failure_count: run.failures.length
 		});
-
-		return json({ success: true, count: overdueInvoices.length, notified, failures });
+		return json({ success: true, ...run });
 	} catch (error) {
 		logger.error('processInvoiceReminders job failed', { error });
 		return new Response('Internal Server Error', { status: 500 });

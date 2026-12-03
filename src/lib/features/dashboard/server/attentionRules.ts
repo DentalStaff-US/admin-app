@@ -186,6 +186,44 @@ export function overdueInvoiceItem(row: InvoiceRow, audience: Audience, now: Dat
 	};
 }
 
+export type DuplicateInvoiceRow = {
+	timesheetId: string;
+	invoiceCount: number;
+	paidCount: number;
+	/** Oldest invoice first, so the one to keep is listed first. */
+	invoiceNumbers: string[];
+	firstCreatedAt: Date;
+	companyName: string | null;
+	candidateFirstName?: string | null;
+	candidateLastName?: string | null;
+	weekBeginDate?: string | null;
+};
+
+/**
+ * A timesheet billed by more than one live invoice. Every extra one is a charge
+ * the practice should never pay: void the unpaid extras, refund paid ones.
+ */
+export function duplicateInvoiceItem(row: DuplicateInvoiceRow): AttentionItem {
+	const who = [row.candidateFirstName, row.candidateLastName].some(Boolean)
+		? [fullName(row.candidateFirstName, row.candidateLastName)]
+		: [];
+	const week = row.weekBeginDate ? [formatWeek(row.weekBeginDate)] : [];
+	const paid =
+		row.paidCount > 1
+			? `${row.paidCount} paid — refund the extras`
+			: row.paidCount === 1
+				? '1 paid — void the rest'
+				: 'none paid yet — void the extras';
+	return {
+		...base('DUPLICATE_INVOICE', row.timesheetId),
+		title: [`${row.invoiceCount} invoices for one timesheet`, row.companyName ?? 'Unknown practice', ...who, ...week].join(' · '),
+		detail: `${row.invoiceNumbers.join(', ')} · ${paid}`,
+		since: row.firstCreatedAt,
+		href: `/timesheets/${row.timesheetId}`,
+		action: { label: 'Open timesheet', href: `/timesheets/${row.timesheetId}` }
+	};
+}
+
 export function dueInvoiceItem(row: InvoiceRow, now: Date = new Date()): AttentionItem {
 	const inDays = row.dueDate ? -daysPast(row.dueDate, now) : null;
 	const when = inDays === null ? 'no due date' : inDays === 0 ? 'due today' : `due in ${plural(inDays, 'day')}`;
