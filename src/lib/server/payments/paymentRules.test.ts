@@ -63,6 +63,13 @@ describe('canProcessPayment', () => {
 		).toBe(false);
 	});
 
+	it('allows charging an untried invoice whose PaymentIntent awaits confirmation', () => {
+		const gate = canProcessPayment(
+			open({ payments: [payment({ status: 'requires_confirmation' })] })
+		);
+		expect(gate).toEqual({ allowed: true });
+	});
+
 	it('allows collecting the remainder after a partial payment', () => {
 		const gate = canProcessPayment(
 			open({ amountPaid: 20000, amountRemaining: 22318, payments: [payment({ amount: 20000 })] })

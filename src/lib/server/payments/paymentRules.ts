@@ -51,10 +51,13 @@ export type SiblingInvoice = {
 
 export type PaymentGate = { allowed: true } | { allowed: false; reason: string };
 
+// `requires_confirmation` is deliberately absent: Stripe leaves a finalized
+// invoice's PaymentIntent there whenever the customer has a saved payment
+// method, i.e. "unpaid, nobody has tried yet". `invoices.pay` confirms that
+// same PaymentIntent, so it can't double-charge.
 const ACTIVE_ATTEMPT: ReadonlySet<LivePaymentStatus> = new Set([
 	'processing',
 	'requires_action',
-	'requires_confirmation',
 	'requires_capture'
 ]);
 
