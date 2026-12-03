@@ -20,7 +20,6 @@ import {
 	inArray,
 	gt,
 	lt,
-	like,
 	ne,
 	notInArray,
 	isNull
@@ -3739,7 +3738,7 @@ export async function createInvoiceRecord(
 				.values({
 					id: crypto.randomUUID(),
 					clientId: timesheet.associatedClientId,
-					invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
+					invoiceNumber: nextStripeInvoiceNumber(),
 					timesheetId: timesheet.id,
 					requisitionId: timesheet.requisitionId,
 					candidateId: timesheet.associatedCandidateId,
@@ -3788,7 +3787,7 @@ export async function createInvoiceRecord(
 				.values({
 					id: crypto.randomUUID(),
 					clientId: clientId,
-					invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
+					invoiceNumber: nextStripeInvoiceNumber(),
 					requisitionId: requisitionId ?? null,
 					stripeInvoiceId: stripeInvoice.id,
 					stripeCustomerId: stripeInvoice.customer as string,
@@ -3829,9 +3828,23 @@ export async function createInvoiceRecord(
 			return invoice;
 		}
 	} catch (err) {
-		console.error('Error creating invoice record:', error);
-		throw error(500, `Error creating invoice record: ${error}`);
+		// Rethrow the real error: callers (approveAndInvoiceTimesheet) decide how to
+		// compensate — e.g. voiding the Stripe invoice this row was meant to record.
+		console.error('Error creating invoice record:', err);
+		throw err;
 	}
+}
+
+/**
+ * Invoice numbers come from Postgres sequences, so two invoices created in the
+ * same instant can't collide (the old `INV-<last 6 ms digits>` repeated every
+ * ~17 minutes). INV numbers start at 1000000 — above every legacy 6-digit one.
+ */
+function nextStripeInvoiceNumber() {
+	return sql<string>`'INV-' || nextval('invoice_number_seq')`;
+}
+function nextPaperInvoiceNumber() {
+	return sql<string>`'PAPER-' || to_char(now() AT TIME ZONE 'America/New_York', 'YYYY') || '-' || lpad(nextval('paper_invoice_number_seq')::text, 4, '0')`;
 }
 
 export async function createPaperInvoiceRecord(
@@ -3865,29 +3878,12 @@ export async function createPaperInvoiceRecord(
 	userId: string | null
 ): Promise<Invoice> {
 	try {
-		// Get next paper invoice number
-		const [last] = await db
-			.select({ invoiceNumber: invoiceTable.invoiceNumber })
-			.from(invoiceTable)
-			.where(like(invoiceTable.invoiceNumber, 'PAPER-%'))
-			.orderBy(desc(invoiceTable.createdAt))
-			.limit(1);
-
-		let nextNumber = 1000;
-		if (last?.invoiceNumber) {
-			const parts = last.invoiceNumber.split('-');
-			const lastNum = parseInt(parts[parts.length - 1]);
-			if (!isNaN(lastNum)) nextNumber = lastNum + 1;
-		}
-
-		const invoiceNumber = `PAPER-${new Date().getFullYear()}-${String(nextNumber).padStart(4, '0')}`;
-
 		const [invoice] = await db
 			.insert(invoiceTable)
 			.values({
 				id: crypto.randomUUID(),
 				clientId,
-				invoiceNumber,
+				invoiceNumber: nextPaperInvoiceNumber(),
 				status: 'open',
 				sourceType, // now dynamic
 				invoiceType: 'PAPER',

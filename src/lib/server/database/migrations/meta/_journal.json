@@ -526,6 +526,13 @@
       "when": 1796187746058,
       "tag": "0074_dizzy_morgan_stark",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796194464976,
+      "tag": "0075_special_sunspot",
+      "breakpoints": true
     }
   ]
 }
