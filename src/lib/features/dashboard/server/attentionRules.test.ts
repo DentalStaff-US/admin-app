@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	duplicateInvoiceItem,
 	complianceItem,
 	dueInvoiceItem,
 	overdueInvoiceItem,
@@ -142,5 +143,34 @@ describe('complianceItem', () => {
 	it('explains a throttled reminder instead of a bare disabled button', () => {
 		const i = complianceItem({ ...row, remindedAt: '2026-11-10T12:00:00Z' }, NOW);
 		expect(i.action.disabledReason).toBe('Reminded 3h ago. You can send another tomorrow.');
+	});
+});
+
+describe('duplicateInvoiceItem', () => {
+	const row = {
+		timesheetId: 'ts-1',
+		invoiceCount: 3,
+		paidCount: 3,
+		invoiceNumbers: ['INV-807895', 'INV-809115', 'INV-812221'],
+		firstCreatedAt: new Date('2026-11-18T14:00:00Z'),
+		companyName: 'Complete Dentistry',
+		candidateFirstName: 'Andy',
+		candidateLastName: 'Hernandez',
+		weekBeginDate: '2026-11-16'
+	};
+
+	it('names every invoice and tells the admin to refund the paid extras', () => {
+		const item = duplicateInvoiceItem(row);
+		expect(item.kind).toBe('DUPLICATE_INVOICE');
+		expect(item.tone).toBe('negative');
+		expect(item.title).toContain('3 invoices for one timesheet');
+		expect(item.title).toContain('Complete Dentistry');
+		expect(item.detail).toContain('INV-807895, INV-809115, INV-812221');
+		expect(item.detail).toContain('refund the extras');
+		expect(item.href).toBe('/timesheets/ts-1');
+	});
+
+	it('says to void the extras when nothing has been paid', () => {
+		expect(duplicateInvoiceItem({ ...row, paidCount: 0 }).detail).toContain('void the extras');
 	});
 });

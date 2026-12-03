@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "invoice_one_live_per_timesheet_idx" ON "invoices" USING btree ("timesheet_id") WHERE timesheet_id IS NOT NULL AND status <> 'void';

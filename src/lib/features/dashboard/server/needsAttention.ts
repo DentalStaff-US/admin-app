@@ -29,6 +29,7 @@ import type { AttentionGroup, AttentionItem, AttentionKind, DashboardScope } fro
 import {
 	complianceItem,
 	discrepancyItem,
+	duplicateInvoiceItem,
 	overdueInvoiceItem,
 	pendingClientItem,
 	pendingProfessionalItem,
@@ -220,6 +221,50 @@ export function overdueInvoices(scope: DashboardScope, now = new Date()) {
 				.orderBy(asc(invoiceTable.dueDate))
 				.limit(FETCH_PER_KIND),
 		(row) => overdueInvoiceItem({ ...row, createdAt: row.createdAt ?? now }, 'admin', now)
+	);
+}
+
+export function duplicateInvoices(scope: DashboardScope) {
+	requireAll(scope);
+	// Timesheets with more than one non-void invoice. A timesheet is billed once.
+	const live = and(ne(invoiceTable.status, 'void'), sql`${invoiceTable.timesheetId} IS NOT NULL`)!;
+	const dupes = db
+		.select({
+			timesheetId: sql<string>`${invoiceTable.timesheetId}`.as('timesheet_id'),
+			invoiceCount: sql<number>`count(*)::int`.as('invoice_count'),
+			paidCount: sql<number>`count(*) FILTER (WHERE ${invoiceTable.status} = 'paid' OR ${invoiceTable.amountPaid} > 0)::int`.as('paid_count'),
+			invoiceNumbers: sql<string[]>`array_agg(${invoiceTable.invoiceNumber} ORDER BY ${invoiceTable.createdAt})`.as('invoice_numbers'),
+			firstCreatedAt: sql<Date>`min(${invoiceTable.createdAt})`.as('first_created_at'),
+			clientId: sql<string>`min(${invoiceTable.clientId}::text)`.as('client_id')
+		})
+		.from(invoiceTable)
+		.where(live)
+		.groupBy(invoiceTable.timesheetId)
+		.having(sql`count(*) > 1`)
+		.as('dupes');
+	return group(
+		'DUPLICATE_INVOICE',
+		() => db.select({ count: count() }).from(dupes),
+		() =>
+			db
+				.select({
+					timesheetId: dupes.timesheetId,
+					invoiceCount: dupes.invoiceCount,
+					paidCount: dupes.paidCount,
+					invoiceNumbers: dupes.invoiceNumbers,
+					firstCreatedAt: dupes.firstCreatedAt,
+					companyName: sql<string | null>`(select cc.company_name from client_companies cc where cc.client_id = "dupes"."client_id"::uuid order by cc.created_at limit 1)`,
+					candidateFirstName: userTable.firstName,
+					candidateLastName: userTable.lastName,
+					weekBeginDate: timeSheetTable.weekBeginDate
+				})
+				.from(dupes)
+				.leftJoin(timeSheetTable, sql`${timeSheetTable.id} = "dupes"."timesheet_id"`)
+				.leftJoin(candidateProfileTable, eq(candidateProfileTable.id, timeSheetTable.associatedCandidateId))
+				.leftJoin(userTable, eq(userTable.id, candidateProfileTable.userId))
+				.orderBy(asc(dupes.firstCreatedAt))
+				.limit(FETCH_PER_KIND),
+		(row) => duplicateInvoiceItem({ ...row, firstCreatedAt: new Date(row.firstCreatedAt) })
 	);
 }
 
@@ -434,6 +479,7 @@ export async function adminAttention(scope: DashboardScope, now = new Date()): P
 		unfilledSoon(scope, now),
 		timesheetDiscrepancies(scope),
 		overdueInvoices(scope, now),
+		duplicateInvoices(scope),
 		unbilledPlacements(scope, now),
 		timesheetsPending(scope),
 		permApplicantsWaiting(scope, now),

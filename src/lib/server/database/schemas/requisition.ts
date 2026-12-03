@@ -339,6 +339,14 @@ export const invoiceTable = pgTable(
 		timesheetIdx: index('invoice_timesheet_idx')
 			.on(table.timesheetId)
 			.where(sql`timesheet_id IS NOT NULL`),
+		// A timesheet is billed by at most ONE live invoice. The last line of
+		// defence behind the approval lock and compare-and-set flip: a second
+		// insert for the same sheet fails, and approveAndInvoiceTimesheet then
+		// discards the Stripe invoice it just made. (Nov 2026: one timesheet, three
+		// invoices, three charges.) Voided invoices are exempt.
+		oneLiveInvoicePerTimesheet: uniqueIndex('invoice_one_live_per_timesheet_idx')
+			.on(table.timesheetId)
+			.where(sql`timesheet_id IS NOT NULL AND status <> 'void'`),
 
 		// Compound indexes for common queries
 		clientStatusIdx: index('invoice_client_status_idx').on(table.clientId, table.status),

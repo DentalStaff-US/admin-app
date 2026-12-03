@@ -24,6 +24,8 @@ export const ATTENTION_KINDS = [
 	'COMPLIANCE_BLOCKED',
 	'TIMESHEET_DISCREPANCY',
 	'INVOICE_OVERDUE',
+	// One timesheet billed by more than one live invoice — a double charge in waiting.
+	'DUPLICATE_INVOICE',
 	'PERM_UNBILLED',
 	'TIMESHEET_PENDING',
 	'PERM_APPLICANTS_WAITING',
