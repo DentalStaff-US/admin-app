@@ -5,6 +5,7 @@ import { getClientSignatureViews, latestPerKind } from '$lib/server/signatures/v
 import { setError, superValidate, message } from 'sveltekit-superforms/server';
 import { setFlash } from 'sveltekit-flash-message/server';
 import { auth } from '$lib/server/auth';
+import { changePassword } from '$lib/server/accounts/changePassword';
 import {
 	billingContactSchema,
 	clientCompanySchema,
@@ -12,7 +13,7 @@ import {
 	userSchema,
 	userUpdatePasswordSchema
 } from '$lib/config/zod-schemas';
-import { getUserByEmail, updateUser } from '$lib/server/database/queries/users';
+import { updateUser } from '$lib/server/database/queries/users';
 import { USER_ROLES } from '$lib/config/constants.js';
 import {
 	deleteClientDocument,
@@ -34,7 +35,6 @@ import {
 	updateClientProfile,
 	uploadClientDocument
 } from '$lib/server/database/queries/clients.js';
-import { Argon2id } from 'oslo/password';
 import { getClientBillingInfo } from '$lib/server/database/queries/billing.js';
 import db from '$lib/server/database/drizzle.js';
 import { eq } from 'drizzle-orm';
@@ -255,10 +255,7 @@ export const actions = {
 	},
 	updatePassword: async (event) => {
 		const user = event.locals.user;
-		const userData = await getUserByEmail(user?.email as string);
 		const form = await superValidate(event, userUpdatePasswordSchema);
-
-		console.log({ form });
 
 		if (!form.valid || !user) {
 			return fail(400, {
@@ -266,35 +263,23 @@ export const actions = {
 			});
 		}
 
-		const currentPassword = form.data.password;
-		const newPassword = form.data.newPassword;
-		const confirmPassword = form.data.confirmPassword;
+		if (form.data.newPassword !== form.data.confirmPassword) return fail(400, { form });
 
-		if (newPassword !== confirmPassword) return fail(400, { form });
-
-		const isValidPassword = await new Argon2id().verify(
-			userData?.password as string,
-			currentPassword
-		);
-
-		if (isValidPassword) {
-			try {
-				const password = await new Argon2id().hash(form.data.newPassword);
-
-				await updateUser(user.id, { password: password });
-
-				setFlash({ type: 'success', message: 'Password update successful.' }, event);
-			} catch (error) {
-				console.error(error);
-				return setError(
-					form,
-					'The was a problem resetting your password. Please contact support if you need further help.'
-				);
+		// Through Better Auth (the account table, where sign-in reads it). Writing
+		// users.password here was a pre-Better Auth leftover: the change
+		// "succeeded" but sign-in kept the old password.
+		const result = await changePassword(auth.api, event.request.headers, form.data.password, form.data.newPassword);
+		if (!result.ok) {
+			if (result.reason === 'invalid-current') {
+				setFlash({ type: 'error', message: 'Invalid Password.' }, event);
+				return setError(form, 'Current password is invalid.');
 			}
-		} else {
-			setFlash({ type: 'error', message: 'Invalid Password.' }, event);
-			return setError(form, 'Current password is invalid.');
+			if (result.reason === 'length') {
+				return setError(form, 'newPassword', 'The new password must be between 8 and 128 characters.');
+			}
+			return setError(form, 'There was a problem changing your password. Please contact support if you need further help.');
 		}
+		setFlash({ type: 'success', message: 'Password update successful.' }, event);
 	},
 	updateUser: async (event) => {
 		const user = event.locals.user;
