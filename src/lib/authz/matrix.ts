@@ -23,8 +23,6 @@ export const ADMIN_OPERATIONS = [
 	'reports.read',
 	/** Requisitions, shifts, recommendations, internal comments. */
 	'requisitions.manage',
-	/** Timesheets: review, approve, reject, adjust hours, rates and expenses. */
-	'timesheets.approve',
 	/** Professionals: review, approve, documents, skills, availability. */
 	'professionals.manage',
 	/** Practices and their locations, staff invites, documents and signatures. */
@@ -50,6 +48,13 @@ export const ADMIN_OPERATIONS = [
 
 /** SUPERADMIN only: money, power and the platform itself. */
 export const SUPERADMIN_ONLY = [
+	/**
+	 * Timesheets: review, approve, reject, adjust. Approval creates the invoice
+	 * and charges the card, so it is money (owner, 2026-12-03: default no for
+	 * ADMIN). The API splits read/adjust from approve; this app gates the whole
+	 * area on this one permission until the cutover.
+	 */
+	'timesheets.approve',
 	/** Raise a requisition's invoice; invoice reminders. */
 	'invoices.create',
 	'invoices.remind',

@@ -13,7 +13,7 @@ import { ALL_PERMISSIONS, can, GRANTS, permissionsFor, type Permission } from '.
  */
 const ROWS: [string, Permission[], boolean][] = [
 	['Requisitions, shifts, recommendations, comments', ['requisitions.manage'], true],
-	['Timesheets: review, approve, adjust', ['timesheets.approve'], true],
+	['Timesheets: review, approve, adjust (approval charges: SUPERADMIN)', ['timesheets.approve'], false],
 	['Professionals: review, approve, documents', ['professionals.manage'], true],
 	['Practices and locations: view, edit', ['practices.manage'], true],
 	['Compliance queue, snoozes', ['compliance.manage'], true],
@@ -67,7 +67,7 @@ describe('role matrix §6.3', () => {
 	);
 
 	it('accepts a user object, and refuses a missing user', () => {
-		expect(can({ role: 'ADMIN' }, 'timesheets.approve')).toBe(true);
+		expect(can({ role: 'ADMIN' }, 'timesheets.approve')).toBe(false);
 		expect(can({ role: 'ADMIN' }, 'invoices.void')).toBe(false);
 		expect(can(null, 'invoices.read')).toBe(false);
 		expect(can(undefined, 'invoices.read')).toBe(false);
@@ -93,7 +93,7 @@ describe('surfaces that read the matrix', () => {
 	it('every admin menu tool names a permission, and ADMIN sees only what it holds', () => {
 		for (const item of ADMIN_MENU_ITEMS) expect(item.permission, item.href).toBeTruthy();
 		const forAdmin = adminMenuFor(ADMIN_MENU_ITEMS, { role: 'ADMIN' }).map((i) => i.href);
-		expect(forAdmin).toEqual(expect.arrayContaining(['/requisitions', '/timesheets', '/admin/compliance', '/admin/menu/record-history', '/admin/menu/skills', '/admin/menu/disciplines']));
+		expect(forAdmin).toEqual(expect.arrayContaining(['/requisitions', '/admin/compliance', '/admin/menu/record-history', '/admin/menu/skills', '/admin/menu/disciplines']));
 		for (const hidden of ['/admin/menu/admins', '/admin/menu/exports', '/admin/menu/user-import', '/admin/menu/mass-notifications', '/admin/menu/application-settings']) {
 			expect(forAdmin).not.toContain(hidden);
 		}
@@ -107,7 +107,7 @@ describe('surfaces that read the matrix', () => {
 	});
 
 	it('dashboard capabilities for staff come from the matrix', () => {
-		expect(capabilitiesFor('ADMIN')).toEqual({ approveTimesheets: true, postRequests: true, viewBilling: true, manageStaff: true });
+		expect(capabilitiesFor('ADMIN')).toEqual({ approveTimesheets: false, postRequests: true, viewBilling: true, manageStaff: true });
 		expect(capabilitiesFor('SUPERADMIN')).toEqual({ approveTimesheets: true, postRequests: true, viewBilling: true, manageStaff: true });
 	});
 });
