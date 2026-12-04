@@ -107,6 +107,7 @@
 		"moment-timezone": "^0.5.45",
 		"node-schedule": "^2.1.1",
 		"nodemailer": "^6.9.7",
+		"openapi-fetch": "^0.17.0",
 		"oslo": "^1.1.2",
 		"papaparse": "^5.5.3",
 		"pdfkit": "^0.15.2",
