@@ -131,7 +131,7 @@ describe('mass send (comms.massSend)', async () => {
 	});
 });
 
-describe('app settings change (platform.configure)', async () => {
+describe('app settings change (settings.manage)', async () => {
 	const { actions } = await import('../../routes/(protected)/admin/menu/application-settings/+page.server');
 
 	it('refuses an ADMIN and writes nothing', async () => {

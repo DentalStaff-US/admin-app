@@ -13,7 +13,7 @@ import { ALL_PERMISSIONS, can, GRANTS, permissionsFor, type Permission } from '.
  */
 const ROWS: [string, Permission[], boolean][] = [
 	['Requisitions, shifts, recommendations, comments', ['requisitions.manage'], true],
-	['Timesheets: review, approve, adjust', ['timesheets.approve'], true],
+	['Timesheets: review, approve, adjust (approval charges: SUPERADMIN)', ['timesheets.approve'], false],
 	['Professionals: review, approve, documents', ['professionals.manage'], true],
 	['Practices and locations: view, edit', ['practices.manage'], true],
 	['Compliance queue, snoozes', ['compliance.manage'], true],
@@ -21,7 +21,7 @@ const ROWS: [string, Permission[], boolean][] = [
 	['Dashboards, operational reports', ['dashboard.read', 'reports.read'], true],
 	['Blacklist: add', ['blacklist.add'], true],
 	['Invoices, transactions: view', ['invoices.read'], true],
-	['Invoices: create, send reminders', ['invoices.create', 'invoices.remind'], true],
+	['Invoices: create, send reminders (money: SUPERADMIN)', ['invoices.create', 'invoices.remind'], false],
 	['Invoices: void, one-off, mark paper paid, refunds', ['invoices.void', 'invoices.oneOff', 'payments.record'], false],
 	['Partner payouts, wages marked paid', ['payouts.manage', 'wages.markPaid'], false],
 	['Blacklist: remove', ['blacklist.remove'], false],
@@ -33,7 +33,8 @@ const ROWS: [string, Permission[], boolean][] = [
 	['Audit log (record-history)', ['audit.read'], true],
 	['Bulk PII exports, user import', ['exports.run', 'users.import'], false],
 	['Mass notifications, SMS and email tools', ['comms.massSend'], false],
-	['Reference data and app settings', ['platform.configure'], false],
+	['Reference data: disciplines, experience levels, skills', ['reference.manage'], true],
+	['Application settings', ['settings.manage'], false],
 	// Not a §6.3 row: the screens behind "view" rows above.
 	['All users list, affiliate program: view', ['users.read', 'affiliates.read'], true]
 ];
@@ -66,7 +67,7 @@ describe('role matrix §6.3', () => {
 	);
 
 	it('accepts a user object, and refuses a missing user', () => {
-		expect(can({ role: 'ADMIN' }, 'timesheets.approve')).toBe(true);
+		expect(can({ role: 'ADMIN' }, 'timesheets.approve')).toBe(false);
 		expect(can({ role: 'ADMIN' }, 'invoices.void')).toBe(false);
 		expect(can(null, 'invoices.read')).toBe(false);
 		expect(can(undefined, 'invoices.read')).toBe(false);
@@ -92,8 +93,8 @@ describe('surfaces that read the matrix', () => {
 	it('every admin menu tool names a permission, and ADMIN sees only what it holds', () => {
 		for (const item of ADMIN_MENU_ITEMS) expect(item.permission, item.href).toBeTruthy();
 		const forAdmin = adminMenuFor(ADMIN_MENU_ITEMS, { role: 'ADMIN' }).map((i) => i.href);
-		expect(forAdmin).toEqual(expect.arrayContaining(['/requisitions', '/timesheets', '/admin/compliance', '/admin/menu/record-history']));
-		for (const hidden of ['/admin/menu/admins', '/admin/menu/exports', '/admin/menu/user-import', '/admin/menu/mass-notifications', '/admin/menu/application-settings', '/admin/menu/skills']) {
+		expect(forAdmin).toEqual(expect.arrayContaining(['/requisitions', '/admin/compliance', '/admin/menu/record-history', '/admin/menu/skills', '/admin/menu/disciplines']));
+		for (const hidden of ['/admin/menu/admins', '/admin/menu/exports', '/admin/menu/user-import', '/admin/menu/mass-notifications', '/admin/menu/application-settings']) {
 			expect(forAdmin).not.toContain(hidden);
 		}
 		expect(adminMenuFor(ADMIN_MENU_ITEMS, { role: 'SUPERADMIN' })).toHaveLength(ADMIN_MENU_ITEMS.length);
@@ -106,7 +107,7 @@ describe('surfaces that read the matrix', () => {
 	});
 
 	it('dashboard capabilities for staff come from the matrix', () => {
-		expect(capabilitiesFor('ADMIN')).toEqual({ approveTimesheets: true, postRequests: true, viewBilling: true, manageStaff: true });
+		expect(capabilitiesFor('ADMIN')).toEqual({ approveTimesheets: false, postRequests: true, viewBilling: true, manageStaff: true });
 		expect(capabilitiesFor('SUPERADMIN')).toEqual({ approveTimesheets: true, postRequests: true, viewBilling: true, manageStaff: true });
 	});
 });
