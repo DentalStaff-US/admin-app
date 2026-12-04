@@ -15,6 +15,7 @@ import { adminNewUserSchema } from '$lib/config/zod-schemas';
 import db from '$lib/server/database/drizzle';
 import { createCandidateProfile } from '$lib/server/database/queries/candidates';
 import { createUser } from '$lib/server/database/queries/users';
+import { createCredentialAccount } from '$lib/server/accounts/credentials';
 import type { CandidateProfile } from '$lib/server/database/schemas/candidate';
 import type { NewUser } from '$lib/server/database/schemas/auth';
 import { Argon2id } from 'oslo/password';
@@ -109,6 +110,8 @@ export const actions = {
 				const user = await createUser(newUserData, tx);
 
 				if (user) {
+					// Sign-in checks the account table, not users.password.
+					await createCredentialAccount(tx, user.id, newUserData.password as string);
 					const profileData: ClientProfile = {
 						id: crypto.randomUUID(),
 						createdAt: new Date(),
