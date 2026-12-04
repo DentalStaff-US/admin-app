@@ -34,19 +34,68 @@ npm run format       # prettier --write .
 npm run test         # vitest run
 npm run studio       # drizzle-kit studio — browse the DB in a UI
 npm run generate     # drizzle-kit generate — write a migration from the schema diff
-npm run migrate      # drizzle-kit push — APPLY schema to the DB
+npm run migrate      # apply pending migrations (shows target + list, asks first)
+npm run migrate:status  # what migrate would do; changes nothing
+npm run db:drift     # drizzle-kit push --strict: compare schema to the DB (answer No)
+npm run db:baseline  # regenerate db-scripts/baseline-drizzle-migrations.sql
 npm run seed-dev     # seed the dev DB (destructive)
 npm run cron         # run the scheduled-jobs process
 ```
 
-### `npm run generate` vs `npm run migrate`
+## Migrations
 
-- **`generate`** only writes files (a new `.sql` in `migrations/` plus a journal entry). It does **not** touch the database. Safe to run anytime.
-- **`migrate`** runs `drizzle-kit push`, which **applies** the schema to whatever `DATABASE_URL` points at. Run per-environment, deliberately.
+**One migration history** (`src/lib/server/database/migrations/`) for every database and every app, platform-api included. Only this app generates or applies it. A person runs every migration, by hand; nothing applies them on deploy.
 
-⚠️ **`push` can truncate.** Adding a `NOT NULL` column with no default makes `drizzle-kit push` drop and recreate the table. That's how `backfill-ticket-numbers.sql` came to exist — see it for the safe pattern (add nullable → backfill → enforce `NOT NULL`). When `generate` produces something that looks like it drops or recreates a table, **stop and write the SQL by hand.**
+### The flow
 
-⚠️ **Generated migrations carry noise.** Because the schema uses `.default(new Date())` and `.default(crypto.randomUUID())`, every `generate` emits ~13 unrelated `ALTER COLUMN … SET DEFAULT '<timestamp/uuid>'` lines across 6 tables. They're harmless but meaningless; you can strip them and apply only the statements you actually intended.
+1. Change a schema file, then `npm run generate`. That writes a new `.sql` and a journal entry and touches no database. Read the SQL, and commit it with the schema change.
+2. Merge as usual. When the code reaches an environment, point `DATABASE_URL` at that database and run `npm run migrate`.
+
+`npm run migrate` (`scripts/migrate.ts`) replaces `drizzle-kit push`. Before changing anything, it prints:
+
+- the **target** host, port and database;
+- how many migrations are applied;
+- the **pending** list, flagging statements that drop, rename, retype, add `NOT NULL`, or write data.
+
+For any non-localhost database you must **type its port back** before it runs. Pending migrations run in **one transaction**, under an advisory lock. Use `npm run migrate:status` for the same report without the prompt.
+
+It **refuses**, changing nothing, when:
+
+- **the database isn't baselined:** see below;
+- **the database has a migration this branch doesn't:** you are on a branch that is behind, so merge first;
+- **a migration would be silently skipped:** Drizzle runs only migrations *newer than the newest applied one*, so a migration generated earlier but merged later would never run;
+- **the journal is out of order.**
+
+### What may go to prod
+
+- **Additive** changes go out with the next promotion: new tables, nullable columns, columns with a default, indexes, enum values. Unused tables and columns on prod are fine.
+- **Destructive or data-touching** changes are done as *expand → switch code → contract* over separate releases: drops, renames, type changes, `NOT NULL` on an existing column, backfills. The `⚠` flags in `migrate` exist to catch these.
+- **Hotfix needing schema:**
+  1. Promote and migrate anything staging has pending first. Otherwise the hotfix migration sorts *older* than staging's, and staging would skip it. `migrate` refuses in that case.
+  2. Branch from `internal`, generate, and run it on prod.
+  3. Merge back into `internal-staging` and run it on staging.
+
+### Baseline (once per database, the switch from `push`)
+
+The databases were kept current with `drizzle-kit push`, so `drizzle.__drizzle_migrations` is empty or missing. Run against each database (staging, then prod):
+
+1. `npm run migrate:status` → expect **Not baselined**.
+2. `npm run db:drift` → expect **no changes**. It is `push --strict`, so it asks before running anything: **answer No**. If it lists statements, the database has drifted from the migrations. Stop and reconcile first.
+   **`push` always reports some statements that aren't drift.** Seen on staging on 2026-12-03, with nothing else listed:
+   - **13 foreign keys dropped and re-added.** Their generated names are longer than 63 characters, and Postgres truncates names at 63, so push never finds a match.
+   - **3 indexes dropped and re-created:** `conversation_updated_at_idx`, `message_conversation_timestamp_idx` and `skills_category_name_unique`. Push can't read back `desc` or `lower(name)` indexes. To confirm, check `pg_indexes`, which should show `DESC` and `lower(name)`.
+   - **`geom … SET DATA TYPE geometry(POINT, 4326)`:** the PostGIS custom type.
+   - **jsonb and `nextval` defaults:** the same values, formatted differently.
+
+   Any `CREATE TABLE`, `ADD COLUMN`, `DROP COLUMN`, enum change or other type change beyond these is real drift.
+3. Run `db-scripts/baseline-drizzle-migrations.sql`. It creates the table and marks every migration through the newest as applied, without touching app data. It is safe to re-run.
+4. `npm run migrate:status` → expect **Up to date**.
+
+The baseline file is generated by `npm run db:baseline` from the journal on the branch, so regenerate it if the branch gains migrations before you run it. **Never run bare `drizzle-kit migrate` on an un-baselined database:** it would start replaying from `0000`. `drizzle-kit push` is kept only as `db:drift`.
+
+⚠️ **NOT NULL on a populated table:** write the expand/backfill/contract SQL into the migration yourself. See `backfill-ticket-numbers.sql` for the pattern: add nullable → backfill → enforce `NOT NULL`. Never hand-edit a migration after it has been applied anywhere; add a new one.
+
+⚠️ **Generated migrations carry noise.** Because the schema uses `.default(new Date())` and `.default(crypto.randomUUID())`, every `generate` emits ~13 unrelated `ALTER COLUMN … SET DEFAULT '<timestamp/uuid>'` lines across 6 tables. They're harmless but meaningless. Strip them from the new `.sql` **before you commit it**: editing is fine until the migration has run somewhere, never after.
 
 ---
 
@@ -326,7 +375,6 @@ FROM candidate_profiles WHERE city IS NOT NULL ORDER BY random() LIMIT 20;
 ## Known issues
 
 - **`npm run lint` cannot pass.** `.prettierrc` sets `parser: "svelte"` for `*.svelte` but omits `prettier-plugin-svelte` from `plugins`, so prettier exits with `Couldn't resolve parser "svelte"` before eslint runs. Use `npx eslint <paths>` directly until the config is fixed. A few files also have pre-existing format drift (`_helpers/billing.ts`, `_helpers/phone.ts`, `_helpers/UTCTimezoneUtils.test.ts`).
-- **`src/lib/server/database/migrate.ts` is an empty file.** It looks like a migration runner and isn't one. Deleting it would avoid confusion.
 - **`$env` is unavailable under `tsx`.** Any module importing `$env/static/public` or `$env/static/private` fails with `ERR_MODULE_NOT_FOUND` when run outside Vite. This is why `mapbox.ts` (SvelteKit-facing, imports `$env`) is a thin wrapper over `mapbox-core.ts` (token passed in, no `$env`) — **scripts must import `mapbox-core`**. Use `process.env.*` in scripts; `.env` is already loaded.
 - **`US_STATE_TIMEZONES` in `mapbox-core.ts` has no `DC` entry**, so DC addresses log `Unknown state code "DC"` and fall back to longitude. It resolves to `America/New_York` correctly, but by fallback rather than lookup.
 
