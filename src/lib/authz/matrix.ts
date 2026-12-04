@@ -11,8 +11,9 @@
  * moves them here in a later milestone). Every other role gets no admin
  * permissions.
  *
- * The principle: ADMIN runs daily operations, but can't move money
- * irreversibly, change who has power, or change the platform.
+ * The principle: ADMIN runs daily operations and moderates, and maintains
+ * reference data, but can't touch money, delete user data, change who has
+ * power, run campaigns or change platform settings (owner's rules, 2026-12-03).
  */
 
 /** Daily operations: ADMIN and SUPERADMIN. */
@@ -35,11 +36,10 @@ export const ADMIN_OPERATIONS = [
 	'support.manage',
 	/** Block a professional from a practice. */
 	'blacklist.add',
-	/** Invoices and transactions: view. */
+	/** Invoices and transactions: view only. Anything that moves money is SUPERADMIN. */
 	'invoices.read',
-	/** Raise a requisition's invoice; invoice reminders. */
-	'invoices.create',
-	'invoices.remind',
+	/** Reference data: disciplines, experience levels, skills and skill categories. */
+	'reference.manage',
 	/** Record history (the action_history ledger): read. */
 	'audit.read',
 	/** The All users list: search and look, without the account actions. */
@@ -50,6 +50,9 @@ export const ADMIN_OPERATIONS = [
 
 /** SUPERADMIN only: money, power and the platform itself. */
 export const SUPERADMIN_ONLY = [
+	/** Raise a requisition's invoice; invoice reminders. */
+	'invoices.create',
+	'invoices.remind',
 	/** Void an invoice (or a timesheet with its invoice). */
 	'invoices.void',
 	/** A custom one-off invoice raised from a practice's page. */
@@ -77,8 +80,8 @@ export const SUPERADMIN_ONLY = [
 	'inbox.monitor',
 	/** Mass notifications, SMS and email tools. */
 	'comms.massSend',
-	/** Reference data and app settings: skills, disciplines, experience levels, fees. */
-	'platform.configure'
+	/** Application settings: platform fees and defaults. */
+	'settings.manage'
 ] as const;
 
 export const ALL_PERMISSIONS = [...ADMIN_OPERATIONS, ...SUPERADMIN_ONLY] as const;
@@ -133,7 +136,7 @@ export const STAFF_ROLE_OPTIONS: { value: StaffRole; label: string; description:
 		value: 'ADMIN',
 		label: 'Admin',
 		description:
-			'Runs daily operations: requisitions, timesheets, professionals, practices and invoices, but can’t void invoices, record payments, suspend accounts or change platform settings.'
+			'Runs daily operations: requisitions, timesheets, professionals, practices and reference data. Can see invoices but can’t raise, void or collect them, suspend or delete accounts, send campaigns or change platform settings.'
 	},
 	{
 		value: 'SUPERADMIN',

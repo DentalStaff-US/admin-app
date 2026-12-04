@@ -44,7 +44,7 @@ export const load: PageServerLoad = async (event) => {
 		redirect(302, '/auth/sign-in');
 	}
 
-	if (user && !can(user, 'platform.configure')) {
+	if (user && !can(user, 'reference.manage')) {
 		redirect(302, '/dashboard');
 	}
 
@@ -108,7 +108,7 @@ export const actions = {
 			redirect(302, '/auth/sign-in');
 		}
 
-		if (!can(user, 'platform.configure')) {
+		if (!can(user, 'reference.manage')) {
 			return fail(403, { message: 'You do not have permission to delete experience levels.' });
 		}
 
@@ -155,7 +155,7 @@ export const actions = {
 	reorderExperienceLevels: async (event: RequestEvent) => {
 		const user = event.locals.user;
 		if (!user) redirect(302, '/auth/sign-in');
-		if (!can(user, 'platform.configure')) {
+		if (!can(user, 'reference.manage')) {
 			return fail(403, { message: 'You do not have permission to reorder experience levels.' });
 		}
 

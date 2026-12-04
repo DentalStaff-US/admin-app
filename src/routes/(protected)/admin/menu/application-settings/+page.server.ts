@@ -29,7 +29,7 @@ export const load: PageServerLoad = async (event) => {
 		redirect(303, '/auth/sign-in');
 	}
 
-	if (!can(user, 'platform.configure')) {
+	if (!can(user, 'settings.manage')) {
 		redirect(303, '/dashboard');
 	}
 
@@ -63,7 +63,7 @@ export const actions = {
 		if (!user) {
 			throw redirect(303, '/auth/sign-in');
 		}
-		if (!can(user, 'platform.configure')) {
+		if (!can(user, 'settings.manage')) {
 			throw error(401, 'Unauthorized');
 		}
 

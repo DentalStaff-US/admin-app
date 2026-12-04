@@ -24,7 +24,7 @@ import { can } from '$lib/authz';
 function requireSuperadmin(event: RequestEvent) {
 	const user = event.locals.user;
 	if (!user) redirect(302, '/auth/sign-in');
-	return can(user, 'platform.configure');
+	return can(user, 'reference.manage');
 }
 
 const categoryFields = z.object({
