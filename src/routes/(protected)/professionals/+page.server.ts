@@ -11,6 +11,7 @@ import { message, superValidate } from 'sveltekit-superforms/server';
 import { Argon2id } from 'oslo/password';
 import type { NewUser } from '$lib/server/database/schemas/auth';
 import { createUser } from '$lib/server/database/queries/users';
+import { createCredentialAccount } from '$lib/server/accounts/credentials';
 import db from '$lib/server/database/drizzle';
 import type { CandidateProfile } from '$lib/server/database/schemas/candidate';
 import { adminNewUserSchema } from '$lib/config/zod-schemas';
@@ -107,6 +108,8 @@ export const actions = {
 				const user = await createUser(newUserData, tx);
 
 				if (user) {
+					// Sign-in checks the account table, not users.password.
+					await createCredentialAccount(tx, user.id, newUserData.password as string);
 					const profileData: CandidateProfile = {
 						id: crypto.randomUUID(),
 						createdAt: new Date(),
