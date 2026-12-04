@@ -81,6 +81,13 @@ The databases were kept current with `drizzle-kit push`, so `drizzle.__drizzle_m
 
 1. `npm run migrate:status` → expect **Not baselined**.
 2. `npm run db:drift` → expect **no changes**. It is `push --strict`, so it asks before running anything: **answer No**. If it lists statements, the database has drifted from the migrations. Stop and reconcile first.
+   **`push` always reports some statements that aren't drift.** Seen on staging on 2026-12-03, with nothing else listed:
+   - **13 foreign keys dropped and re-added.** Their generated names are longer than 63 characters, and Postgres truncates names at 63, so push never finds a match.
+   - **3 indexes dropped and re-created:** `conversation_updated_at_idx`, `message_conversation_timestamp_idx` and `skills_category_name_unique`. Push can't read back `desc` or `lower(name)` indexes. To confirm, check `pg_indexes`, which should show `DESC` and `lower(name)`.
+   - **`geom … SET DATA TYPE geometry(POINT, 4326)`:** the PostGIS custom type.
+   - **jsonb and `nextval` defaults:** the same values, formatted differently.
+
+   Any `CREATE TABLE`, `ADD COLUMN`, `DROP COLUMN`, enum change or other type change beyond these is real drift.
 3. Run `db-scripts/baseline-drizzle-migrations.sql`. It creates the table and marks every migration through the newest as applied, without touching app data. It is safe to re-run.
 4. `npm run migrate:status` → expect **Up to date**.
 
