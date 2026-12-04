@@ -199,4 +199,9 @@ export type AppUser = Omit<AuthUser, 'role'> & {
 	userId: string;
 	verified: boolean;
 	avatarUrl: string | null;
+	/**
+	 * ADMIN only: effective permissions from platform-api, in this app's names
+	 * ($lib/server/authz). Null or absent = the built-in defaults apply.
+	 */
+	permissions?: import('$lib/authz').Permission[] | null;
 };

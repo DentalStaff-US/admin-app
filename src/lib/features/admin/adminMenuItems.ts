@@ -8,6 +8,7 @@ import {
 	FileText,
 	GraduationCap,
 	HeartHandshake,
+	KeyRound,
 	History,
 	LifeBuoy,
 	Megaphone,
@@ -30,6 +31,7 @@ import type { AdminMenuItem } from './menu';
 export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	// People
 	{ area: 'People', label: 'Admins', href: '/admin/menu/admins', permission: 'admins.manage', icon: Shield, description: 'DTSS staff accounts and invites.' },
+	{ area: 'People', label: 'Roles & permissions', href: '/admin/menu/roles', permission: 'roles.manage', icon: KeyRound, description: 'What each role may do, and the platform defaults for practice staff.' },
 	{ area: 'People', label: 'Professionals', href: '/professionals', permission: 'professionals.manage', icon: UserRound, description: 'Every professional and their credentials.' },
 	{ area: 'People', label: 'Clients', href: '/clients', permission: 'practices.manage', icon: Building2, description: 'Practices, their locations and staff.' },
 	{ area: 'People', label: 'All users', href: '/admin/menu/users', permission: 'users.read', icon: Users, description: 'Search, suspend or sign in as any account.' },

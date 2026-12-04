@@ -29,7 +29,7 @@ const ROWS: [string, Permission[], boolean][] = [
 	['Switch a user between practice and professional', ['users.changeRole'], false],
 	['Impersonate', ['users.impersonate'], false],
 	['Conversation log: read others’ threads', ['inbox.monitor'], false],
-	['Manage admins and roles', ['admins.manage'], false],
+	['Manage admins and roles', ['admins.manage', 'roles.manage'], false],
 	['Audit log (record-history)', ['audit.read'], true],
 	['Bulk PII exports, user import', ['exports.run', 'users.import'], false],
 	['Mass notifications, SMS and email tools', ['comms.massSend'], false],

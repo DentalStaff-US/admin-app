@@ -78,6 +78,8 @@ export const SUPERADMIN_ONLY = [
 	'users.impersonate',
 	/** Invite, edit, change the role of, or remove DTSS admins. */
 	'admins.manage',
+	/** Set what roles may do, and per-person overrides (Roles & permissions). Never grantable to ADMIN. */
+	'roles.manage',
 	/** Bulk PII exports and CSV user import. */
 	'exports.run',
 	'users.import',
@@ -102,12 +104,25 @@ export const GRANTS: Record<StaffRole, readonly Permission[]> = {
 	ADMIN: ADMIN_OPERATIONS
 };
 
+/** Never held by an ADMIN, whatever the data says. */
+const LOCKED: ReadonlySet<Permission> = new Set(['roles.manage', 'admins.manage']);
+
 const GRANT_SETS: Record<StaffRole, ReadonlySet<Permission>> = {
 	SUPERADMIN: new Set(GRANTS.SUPERADMIN),
 	ADMIN: new Set(GRANTS.ADMIN)
 };
 
-type RoleLike = string | null | undefined | { role?: string | null } | null;
+/**
+ * A role, or a user. A user may carry `permissions`: an ADMIN's effective
+ * permissions as resolved by platform-api (role rules and personal overrides
+ * applied; see $lib/server/authz). When present they replace the defaults.
+ */
+type RoleLike = string | null | undefined | { role?: string | null; permissions?: readonly string[] | null } | null;
+
+function effectiveOverride(userOrRole: RoleLike): readonly string[] | null {
+	if (!userOrRole || typeof userOrRole === 'string') return null;
+	return Array.isArray(userOrRole.permissions) ? userOrRole.permissions : null;
+}
 
 function roleOf(userOrRole: RoleLike): string | null {
 	if (!userOrRole) return null;
@@ -126,13 +141,19 @@ export function isStaffRole(role: string | null | undefined): role is StaffRole 
 export function can(userOrRole: RoleLike, permission: Permission): boolean {
 	const role = roleOf(userOrRole);
 	if (!isStaffRole(role)) return false;
+	if (role === 'SUPERADMIN') return true;
+	// An ADMIN with permissions from the API: exactly those. roles.manage and
+	// admins.manage stay SUPERADMIN-only whatever a row says (the API's ceiling too).
+	const effective = effectiveOverride(userOrRole);
+	if (effective) return !LOCKED.has(permission) && effective.includes(permission);
 	return GRANT_SETS[role].has(permission);
 }
 
 /** Every permission the role holds, in matrix order. Empty for non-staff roles. */
 export function permissionsFor(userOrRole: RoleLike): Permission[] {
 	const role = roleOf(userOrRole);
-	return isStaffRole(role) ? [...GRANTS[role]] : [];
+	if (!isStaffRole(role)) return [];
+	return ALL_PERMISSIONS.filter((p) => can(userOrRole, p));
 }
 
 /** Display label and one plain sentence for each staff role, for invite and edit screens. */

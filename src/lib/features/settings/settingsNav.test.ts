@@ -17,7 +17,7 @@ describe('settingsViewFor', () => {
 describe('settingsSections', () => {
 	it('gives practices every section, notifications included', () => {
 		const labels = settingsSections('client').map((s) => s.label);
-		expect(labels).toEqual(['Profile', 'Practice', 'Team', 'Billing', 'Documents', 'Password & security', 'Notifications']);
+		expect(labels).toEqual(['Profile', 'Practice', 'Team', 'Staff permissions', 'Billing', 'Documents', 'Password & security', 'Notifications']);
 	});
 
 	it('adds the affiliate program only when it is open to the user', () => {
@@ -37,7 +37,9 @@ describe('settingsSections', () => {
 		const billing = settingsSections('client').find((s) => s.label === 'Billing');
 		expect(billing?.href).toBe('/settings?tab=BILLING&role=CLIENT');
 		expect(billing?.id).toBe(SETTINGS_MENU_OPTIONS.CLIENT.BILLING);
-		expect(settingsSections('client').find((s) => s.route)?.href).toBe(NOTIFICATIONS_HREF);
+		expect(settingsSections('client').find((s) => s.label === 'Notifications')?.href).toBe(NOTIFICATIONS_HREF);
+		expect(settingsSections('client').find((s) => s.label === 'Staff permissions')).toMatchObject({ href: '/settings/permissions', route: true });
+		expect(settingsSections('staff').some((s) => s.label === 'Staff permissions')).toBe(false);
 	});
 });
 
