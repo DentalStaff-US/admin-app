@@ -66,7 +66,7 @@ describe('createApiClient', () => {
 	it('sends no token or forwarded headers to /v1/public', async () => {
 		const fetch = vi.fn(async (_r: Request) => ok());
 		const api = createApiClient('public', { userId: null, ip: '203.0.113.5' }, { baseUrl: 'https://api.test', signingKey: null, fetch });
-		await api.GET('/occupations');
+		await api.GET('/taxonomy/occupations');
 		const req = fetch.mock.calls[0]![0];
 		expect(req.headers.get('authorization')).toBeNull();
 		expect(req.headers.get('x-dtss-client-ip')).toBeNull();

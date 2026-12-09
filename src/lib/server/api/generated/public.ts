@@ -3,7 +3,7 @@
  * In an app: refresh with platform-api `npm run sync:client -- --target <app>`.
  */
 export interface paths {
-    "/occupations": {
+    "/taxonomy/occupations": {
         parameters: {
             query?: never;
             header?: never;

@@ -51,10 +51,10 @@ export const load = async (event) => {
 
 	try {
 		const client = api(event, 'practice');
-		const { items: roles } = unwrap(await client.GET('/staff-roles'));
+		const { items: roles } = unwrap(await client.GET('/access/staff-roles'));
 		const member = members.find((m) => m.userId === event.url.searchParams.get('member')) ?? null;
 		const memberPermissions = member
-			? unwrap(await client.GET('/staff/{userId}/permissions', { params: { path: { userId: member.userId } } }))
+			? unwrap(await client.GET('/access/staff/{userId}/permissions', { params: { path: { userId: member.userId } } }))
 			: null;
 		const selected = roles.find((r) => r.roleKey === event.url.searchParams.get('role')) ?? roles[0];
 		return { ...base, roles, selectedKey: selected?.roleKey ?? null, member, memberPermissions, unavailable: false };
@@ -77,10 +77,10 @@ async function change(event: RequestEvent, kind: 'rule' | 'override') {
 		const client = api(event, 'practice');
 		if (kind === 'rule') {
 			const roleKey = String(form.get('roleKey') ?? '');
-			unwrap(await client.PUT('/staff-roles/{roleKey}/permissions/{permission}', { params: { path: { roleKey, permission } }, body: { effect, reason } }));
+			unwrap(await client.PUT('/access/staff-roles/{roleKey}/permissions/{permission}', { params: { path: { roleKey, permission } }, body: { effect, reason } }));
 		} else {
 			const userId = String(form.get('userId') ?? '');
-			unwrap(await client.PUT('/staff/{userId}/permissions/{permission}', { params: { path: { userId, permission } }, body: { effect, reason, expiresAt } }));
+			unwrap(await client.PUT('/access/staff/{userId}/permissions/{permission}', { params: { path: { userId, permission } }, body: { effect, reason, expiresAt } }));
 		}
 	} catch (err) {
 		return apiFailure(err);

@@ -3,27 +3,7 @@
  * In an app: refresh with platform-api `npm run sync:client -- --target <app>`.
  */
 export interface paths {
-    "/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Who am I
-         * @description The signed-in user, their permissions and data scope. Apps call this once to decide which actions to show.
-         */
-        get: operations["admin.accounts.me"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/permissions": {
+    "/access/permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -43,7 +23,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/roles": {
+    "/access/roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -63,7 +43,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/roles/{roleKey}/permissions/{permission}": {
+    "/access/roles/{roleKey}/permissions/{permission}": {
         parameters: {
             query?: never;
             header?: never;
@@ -83,7 +63,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/users/{userId}/permissions": {
+    "/access/users/{userId}/permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -103,7 +83,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/users/{userId}/permissions/{permission}": {
+    "/access/users/{userId}/permissions/{permission}": {
         parameters: {
             query?: never;
             header?: never;
@@ -116,6 +96,26 @@ export interface paths {
          * @description For any user except a super admin. GRANT or REVOKE regardless of their role, optionally until a date, or DEFAULT to remove the override. Recorded in the activity log.
          */
         put: operations["admin.access.users.permissions.set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who am I
+         * @description The signed-in user, their permissions and data scope. Apps call this once to decide which actions to show.
+         */
+        get: operations["admin.accounts.me"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -300,62 +300,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    "admin.accounts.me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The signed-in user */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Me"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Authenticated, but not allowed to do this */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     "admin.access.permissions.list": {
         parameters: {
             query?: never;
@@ -670,6 +614,62 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "admin.accounts.me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

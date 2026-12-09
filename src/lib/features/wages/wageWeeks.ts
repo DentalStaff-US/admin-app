@@ -10,6 +10,10 @@
  * - overtime pays 1.5× the rate; approved expenses are reimbursed on top
  * Hours round to the hundredth, money to the cent, as billing does.
  *
+ * platform-api has the same rules in features/payments/wages/rules.ts (the
+ * professional's GET /v1/pro/payments/wages). Keep them identical until this
+ * page moves to /v1/admin/payments/wages in sprint 2–3.
+ *
  * A week is DUE while any of its sheets is unpaid (wages_status is not
  * WAGES_PAID, legacy NULL included, matching the timesheets "Approved" tab).
  */

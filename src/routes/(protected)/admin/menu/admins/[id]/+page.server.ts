@@ -65,7 +65,7 @@ export const load = async (event) => {
 	if (profile.role === 'ADMIN' && can(user, 'roles.manage')) {
 		try {
 			permissions = unwrap(
-				await api(event, 'admin').GET('/users/{userId}/permissions', { params: { path: { userId: profile.id } } })
+				await api(event, 'admin').GET('/access/users/{userId}/permissions', { params: { path: { userId: profile.id } } })
 			);
 		} catch (err) {
 			console.error('[admins] could not load permissions from platform-api', err);
@@ -163,7 +163,7 @@ export const actions = {
 
 		try {
 			unwrap(
-				await api(event, 'admin').PUT('/users/{userId}/permissions/{permission}', {
+				await api(event, 'admin').PUT('/access/users/{userId}/permissions/{permission}', {
 					params: { path: { userId, permission } },
 					body: { effect, reason, expiresAt }
 				})

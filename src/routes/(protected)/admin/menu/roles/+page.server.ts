@@ -14,7 +14,7 @@ export const load = async (event) => {
 	if (!can(user, 'roles.manage')) redirect(302, '/admin/menu');
 
 	try {
-		const { items } = unwrap(await api(event, 'admin').GET('/roles'));
+		const { items } = unwrap(await api(event, 'admin').GET('/access/roles'));
 		const selected = items.find((r) => r.roleKey === event.url.searchParams.get('role')) ?? items.find((r) => r.roleKey === 'ADMIN') ?? items[0];
 		return { roles: items, selectedKey: selected?.roleKey ?? null, inUse: IN_USE, unavailable: false };
 	} catch (err) {
@@ -36,7 +36,7 @@ export const actions = {
 
 		try {
 			unwrap(
-				await api(event, 'admin').PUT('/roles/{roleKey}/permissions/{permission}', {
+				await api(event, 'admin').PUT('/access/roles/{roleKey}/permissions/{permission}', {
 					params: { path: { roleKey, permission } },
 					body: { effect, reason }
 				})
