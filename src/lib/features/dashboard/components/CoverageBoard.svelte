@@ -12,17 +12,29 @@
 	import CoverageDaySheet from './CoverageDaySheet.svelte';
 	import FailedLine from './FailedLine.svelte';
 
-	let { shifts, days }: { shifts: Metric<CoverageShift[]>; days: string[] } = $props();
+	let {
+		shifts,
+		days,
+		searchRadiusMiles = 60
+	}: { shifts: Metric<CoverageShift[]>; days: string[]; searchRadiusMiles?: number } = $props();
 
 	const rows = $derived(shifts.ok ? buildCoverage(shifts.value, days) : []);
 	const byDay = $derived(coverageByDay(rows, days));
 	const openTotal = $derived(rows.reduce((n, r) => n + r.openShifts, 0));
 
 	let sheetOpen = $state(false);
-	let selected = $state<{ row: CoverageRow; cell: Cell } | null>(null);
+	// Held as keys, not objects: after an assignment from the sheet the board
+	// reloads, and the open sheet must show the fresh cell.
+	let picked = $state<{ locationId: string; date: string } | null>(null);
+	const selected = $derived.by((): { row: CoverageRow; cell: Cell } | null => {
+		if (!picked) return null;
+		const row = rows.find((r) => r.locationId === picked!.locationId);
+		const cell = row?.cells.find((c) => c.date === picked!.date);
+		return row && cell ? { row, cell } : null;
+	});
 
 	function open(row: CoverageRow, cell: Cell) {
-		selected = { row, cell };
+		picked = { locationId: row.locationId, date: cell.date };
 		sheetOpen = true;
 	}
 
@@ -108,4 +120,4 @@
 	{/if}
 </Section>
 
-<CoverageDaySheet bind:open={sheetOpen} cell={selected?.cell ?? null} title={selected ? rowName(selected.row) : ''} />
+<CoverageDaySheet bind:open={sheetOpen} cell={selected?.cell ?? null} title={selected ? rowName(selected.row) : ''} {searchRadiusMiles} />

@@ -184,6 +184,8 @@ export type CoverageShift = {
 	timezone: string;
 	status: string;
 	disciplineName: string;
+	/** The request's discipline: only a lapsed credential for it is an assign warning. */
+	disciplineId?: string | null;
 	professionalName: string | null;
 };
 

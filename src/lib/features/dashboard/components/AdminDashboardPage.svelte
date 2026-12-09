@@ -53,6 +53,7 @@
 		compliance: Metric<ComplianceSectionData>;
 		window: KpiWindow;
 		coverageDays: string[];
+		searchRadiusMiles?: number;
 		coverage: MaybePromise<Metric<CoverageShift[]>>;
 		kpis: MaybePromise<AdminKpis>;
 		pipeline: MaybePromise<Metric<ShiftPipeline>>;
@@ -161,7 +162,7 @@
 			{#await data.coverage}
 				<SectionSkeleton label="coverage" rows={5} />
 			{:then coverage}
-				<CoverageBoard shifts={coverage} days={data.coverageDays} />
+				<CoverageBoard shifts={coverage} days={data.coverageDays} searchRadiusMiles={data.searchRadiusMiles} />
 			{/await}
 		</div>
 		<AttentionSummary groups={data.attention} {now} />
