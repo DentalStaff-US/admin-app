@@ -40,6 +40,7 @@ export async function shiftsOnDays(scope: DashboardScope, days: string[]): Promi
 			timezone: requisitionTable.referenceTimezone,
 			status: recurrenceDayTable.status,
 			disciplineName: disciplineTable.name,
+			disciplineId: requisitionTable.disciplineId,
 			proFirstName: userTable.firstName,
 			proLastName: userTable.lastName
 		})
@@ -87,6 +88,7 @@ export async function shiftsOnDays(scope: DashboardScope, days: string[]): Promi
 			timezone: r.timezone,
 			status: r.status,
 			disciplineName: r.disciplineName,
+			disciplineId: r.disciplineId ?? null,
 			professionalName: r.status === 'FILLED' && name ? name : null
 		});
 	}

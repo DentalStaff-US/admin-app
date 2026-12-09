@@ -19,7 +19,8 @@ export type SettingsIcon =
 	| 'file'
 	| 'shield'
 	| 'bell'
-	| 'gift';
+	| 'gift'
+	| 'key';
 
 export type SettingsSection = {
 	/** The SETTINGS_MENU_OPTIONS value the screens switch on, or 'NOTIFICATIONS'. */
@@ -34,6 +35,8 @@ export type SettingsSection = {
 
 export const NOTIFICATIONS_SECTION_ID = 'NOTIFICATIONS';
 export const NOTIFICATIONS_HREF = '/settings/notifications';
+export const STAFF_PERMISSIONS_SECTION_ID = 'STAFF_PERMISSIONS';
+export const STAFF_PERMISSIONS_HREF = '/settings/permissions';
 
 type Group = keyof typeof SETTINGS_MENU_OPTIONS;
 const GROUP: Record<SettingsView, Group> = { admin: 'ADMIN', client: 'CLIENT', staff: 'CLIENT_STAFF' };
@@ -90,6 +93,17 @@ export function settingsSections(view: SettingsView, opts: { affiliate?: boolean
 		href: NOTIFICATIONS_HREF,
 		route: true
 	});
+	// Practice owners and practice admins: what their staff roles, or one person, may do.
+	if (view === 'client') {
+		sections.splice(sections.findIndex((s) => s.icon === 'users') + 1, 0, {
+			id: STAFF_PERMISSIONS_SECTION_ID,
+			label: 'Staff permissions',
+			description: 'What each staff role, or one person, may do',
+			icon: 'key',
+			href: STAFF_PERMISSIONS_HREF,
+			route: true
+		});
+	}
 	return sections;
 }
 

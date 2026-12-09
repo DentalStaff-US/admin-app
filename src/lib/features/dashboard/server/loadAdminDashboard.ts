@@ -7,6 +7,7 @@
 import { superValidate } from 'sveltekit-superforms/server';
 import { adminNewUserSchema, adminRequisitionSchema } from '$lib/config/zod-schemas';
 import { getComplianceItems } from '$lib/server/compliance/queries';
+import { getDefaultSearchRadius } from '$lib/server/database/queries/config';
 import { adminSummaryLine } from '../attention';
 import { complianceSection } from '../compliance';
 import { nextBusinessDays, parseKpiWindow } from '../window';
@@ -35,13 +36,15 @@ export async function loadAdminDashboard(url: URL, role?: string) {
 	const agreements = adminAgreements(scope);
 	const timesheets = timesheetStageCounts(scope);
 
-	const [compliance, groups, adminForm, newProfessionalForm, newClientForm] = await Promise.all([
+	const [compliance, groups, adminForm, newProfessionalForm, newClientForm, radius] = await Promise.all([
 		settle('compliance', getComplianceItems),
 		adminAttention(scope, now),
 		superValidate(adminRequisitionSchema),
 		// Two forms, two ids: the Add dialogs no longer share state (10 §2.4).
 		superValidate(adminNewUserSchema, { id: 'new-professional' }),
-		superValidate(adminNewUserSchema, { id: 'new-client' })
+		superValidate(adminNewUserSchema, { id: 'new-client' }),
+		// For the coverage sheet's assign dialog ("N qualified within X miles").
+		getDefaultSearchRadius().catch(() => ({ miles: 60 }))
 	]);
 
 	const attention = [...complianceGroups(compliance, now), ...groups];
@@ -55,6 +58,7 @@ export async function loadAdminDashboard(url: URL, role?: string) {
 		window,
 		coverageDays,
 		coverage,
+		searchRadiusMiles: radius.miles,
 		kpis,
 		pipeline,
 		receivables: ageing,

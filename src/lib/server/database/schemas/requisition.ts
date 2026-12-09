@@ -539,6 +539,9 @@ export const timeSheetTable = pgTable(
 		discrepancyNote: text('discrepancy_note'),
 		adjustedHourlyRate: smallint('adjusted_hourly_rate'),
 		wagesStatus: wagesStatusEnum('wages_status'),
+		// When wages were marked paid (set with WAGES_PAID, cleared with WAGES_DUE).
+		// Decides the calendar year a professional's paid wages fall in.
+		wagesPaidAt: timestamp('wages_paid_at', { withTimezone: true, mode: 'date' }),
 
 		// --- Administration Fee ------------------------------------------------
 		// An optional admin-negotiated fee for THIS timesheet, mirroring the shape

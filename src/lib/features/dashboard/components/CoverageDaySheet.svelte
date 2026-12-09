@@ -1,18 +1,38 @@
 <script lang="ts">
-	// That day's shifts at one location (10 §3.2): read-only, with a way to assign.
+	// That day's shifts at one location (10 §3.2). Admins assign an open shift
+	// right here, through the workday page's own assign dialog and action.
 	import * as Sheet from '$lib/components/ui/sheet';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { formatDateOnly, formatTimeRange } from '../format';
 	import { statusHint } from '../hints';
 	import type { CoverageCell } from '../coverage';
+	import type { CoverageShift } from '../types';
+	import WorkdayAssignDialog from '$lib/features/requisitions/components/WorkdayAssignDialog.svelte';
 
 	let {
 		open = $bindable(false),
 		cell,
 		title,
-		audience = 'admin'
-	}: { open?: boolean; cell: CoverageCell | null; title: string; audience?: 'admin' | 'practice' } = $props();
+		audience = 'admin',
+		searchRadiusMiles = 60
+	}: {
+		open?: boolean;
+		cell: CoverageCell | null;
+		title: string;
+		audience?: 'admin' | 'practice';
+		searchRadiusMiles?: number;
+	} = $props();
+
+	let assignOpen = $state(false);
+	let assigning = $state<CoverageShift | null>(null);
+
+	function assign(s: CoverageShift) {
+		assigning = s;
+		assignOpen = true;
+	}
+
+	const weekday = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 </script>
 
 <Sheet.Root bind:open>
@@ -37,7 +57,7 @@
 						<div class="flex shrink-0 flex-col items-end gap-2">
 							<StatusBadge status={s.status} hint={statusHint(s.status, audience)} />
 							{#if audience === 'admin' && s.status === 'OPEN'}
-								<Button size="sm" href="/requisitions/{s.requisitionId}">Assign</Button>
+								<Button size="sm" on:click={() => assign(s)}>Assign</Button>
 							{:else}
 								<Button size="sm" variant="ghost" href="/requisitions/{s.requisitionId}">View requisition</Button>
 							{/if}
@@ -48,3 +68,18 @@
 		{/if}
 	</Sheet.Content>
 </Sheet.Root>
+
+{#if audience === 'admin'}
+	<WorkdayAssignDialog
+		bind:open={assignOpen}
+		lazy
+		mode="assign"
+		actionPath={assigning ? `/requisitions/${assigning.requisitionId}/workday/${assigning.id}` : ''}
+		requisitionId={assigning?.requisitionId}
+		recurrenceDayId={assigning?.id}
+		requiredDisciplineId={assigning?.disciplineId ?? null}
+		shiftDates={assigning ? [assigning.date] : []}
+		shiftWeekdayName={assigning ? weekday(assigning.date) : 'that day'}
+		radiusMiles={searchRadiusMiles}
+	/>
+{/if}

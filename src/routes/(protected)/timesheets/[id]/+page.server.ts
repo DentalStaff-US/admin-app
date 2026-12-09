@@ -1120,7 +1120,7 @@ export const actions = {
 
 			const [result] = await db
 				.update(timeSheetTable)
-				.set({ wagesStatus: 'WAGES_PAID', updatedAt: new Date() })
+				.set({ wagesStatus: 'WAGES_PAID', wagesPaidAt: new Date(), updatedAt: new Date() })
 				.where(eq(timeSheetTable.id, id))
 				.returning();
 
@@ -1164,7 +1164,7 @@ export const actions = {
 
 			const [result] = await db
 				.update(timeSheetTable)
-				.set({ wagesStatus: 'WAGES_DUE', updatedAt: new Date() })
+				.set({ wagesStatus: 'WAGES_DUE', wagesPaidAt: null, updatedAt: new Date() })
 				.where(eq(timeSheetTable.id, id))
 				.returning();
 

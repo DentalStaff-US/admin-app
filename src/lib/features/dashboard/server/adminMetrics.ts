@@ -16,7 +16,8 @@ import {
 	requisitionTable,
 	timeSheetTable
 } from '$lib/server/database/schemas/requisition';
-import { getWagesDueTotal } from '$lib/server/database/queries/admin';
+import { loadWageSheets } from '$features/wages/server/wages';
+import { splitLines } from '$features/wages/wageWeeks';
 import {
 	bucketReceivables,
 	dailySeries,
@@ -112,12 +113,11 @@ async function billedKpi(b: WindowBounds) {
 }
 
 async function wagesOwedKpi() {
-	const [[{ count: owed }], amount] = await Promise.all([
-		db.select({ count: count() }).from(timeSheetTable).where(eq(timeSheetTable.wagesStatus, 'WAGES_DUE')),
-		// The existing overtime-accurate total, same source as /timesheets?tab=approved&wages=WAGES_DUE.
-		getWagesDueTotal()
-	]);
-	return { amount, count: Number(owed) };
+	// Same rules and total as the Wages due page (/payments/wages), so the card
+	// and the page it opens always agree: unpaid approved sheets, overtime per
+	// requisition-week, approved expenses included. Count = sheets still due.
+	const lines = splitLines(await loadWageSheets()).filter((l) => !l.wagesPaid);
+	return { amount: lines.reduce((sum, l) => sum + l.totalCents, 0) / 100, count: lines.length };
 }
 
 export async function adminKpis(scope: DashboardScope, window: KpiWindow, now = new Date()): Promise<AdminKpis> {

@@ -8,6 +8,11 @@
   through a ConfirmDialog that names both facts, and an availability override
   posts `acknowledgeUnavailable=true` (the server refuses it otherwise).
 
+  Outside the workday page (the dashboard's coverage sheet), pass `actionPath`
+  (the workday page, whose actions do the assigning) and `lazy`: the qualified
+  list is then fetched when the dialog opens, and refetched when it's pointed at
+  another shift.
+
   Legacy syntax on purpose: ProfessionalSearch hands each row out through
   `let:professional` slots.
 -->
@@ -49,6 +54,11 @@
 	export let current: { id?: string | null; firstName?: string | null; lastName?: string | null } | null =
 		null;
 
+	/** The page whose form actions assign, e.g. `/requisitions/1/workday/abc`; '' = this page. */
+	export let actionPath = '';
+	/** No list from a page load: fetch the qualified list when the dialog opens. */
+	export let lazy = false;
+
 	let search: ProfessionalSearch;
 	let searching = false;
 	$: if (!open) search?.reset();
@@ -60,17 +70,64 @@
 	let extendedLoaded = false;
 	let extendedError: string | null = null;
 
+	// Lazy mode: the default (qualified) list, fetched on open.
+	let fetched: Professional[] = [];
+	let loadingDefault = false;
+	let defaultLoaded = false;
+	let defaultError: string | null = null;
+
+	// One dialog can be pointed at different shifts: start over for each.
+	let loadedKey = '';
+	$: key = `${requisitionId}:${recurrenceDayId}`;
+	$: if (key !== loadedKey) {
+		loadedKey = key;
+		extended = [];
+		extendedLoaded = false;
+		extendedError = null;
+		fetched = [];
+		defaultLoaded = false;
+		defaultError = null;
+	}
+
+	/** Dates annotate availability ("Unavailable this day"); they never filter. */
+	$: dateQuery = shiftDates.filter(Boolean).map((d) => `&date=${encodeURIComponent(d)}`).join('');
+
+	async function fetchQualified(extra: string): Promise<Professional[]> {
+		const res = await fetch(`/api/requisitions/${requisitionId}/qualified-candidates?${extra}${dateQuery}`);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return res.json();
+	}
+
+	async function loadDefault() {
+		if (loadingDefault || defaultLoaded || !requisitionId) return;
+		const forKey = key;
+		loadingDefault = true;
+		defaultError = null;
+		try {
+			const list = await fetchQualified('');
+			if (forKey !== key) return;
+			fetched = list;
+			defaultLoaded = true;
+		} catch (err) {
+			if (forKey === key) defaultError = err instanceof Error ? err.message : 'Failed to load';
+		} finally {
+			loadingDefault = false;
+		}
+	}
+
+	$: if (open && lazy && key && !loadingDefault && !defaultLoaded && !defaultError) loadDefault();
+
+	$: base = lazy ? fetched : professionals;
+
 	async function loadMore() {
 		if (loadingExtended || extendedLoaded) return;
+		const forKey = key;
 		loadingExtended = true;
 		extendedError = null;
 		try {
-			const res = await fetch(
-				`/api/requisitions/${requisitionId}/qualified-candidates?includeAllExperience=true&includeOutsidePayRange=true&includeMissingSkills=true`
-			);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const all: Professional[] = await res.json();
-			const existing = new Set(professionals.map((p) => p.candidateId));
+			const all = await fetchQualified('includeAllExperience=true&includeOutsidePayRange=true&includeMissingSkills=true');
+			if (forKey !== key) return;
+			const existing = new Set(base.map((p) => p.candidateId));
 			extended = all.filter((p) => !existing.has(p.candidateId));
 			extendedLoaded = true;
 		} catch (err) {
@@ -80,10 +137,10 @@
 		}
 	}
 
-	$: all = [...professionals, ...extended];
+	$: all = [...base, ...extended];
 	$: visible = mode === 'reassign' ? all.filter((p) => p.candidateId !== current?.id) : all;
 	$: verb = mode === 'assign' ? 'Assign' : 'Reassign';
-	$: action = mode === 'assign' ? '?/assignCandidate' : '?/reassignRecurrenceDay';
+	$: action = `${actionPath}${mode === 'assign' ? '?/assignCandidate' : '?/reassignRecurrenceDay'}`;
 
 	const name = (p: { firstName?: string | null; lastName?: string | null } | null) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim();
 
@@ -183,9 +240,13 @@
 				{mode === 'assign' ? 'Assign a professional' : `Replace ${name(current)}`}
 			</Dialog.Title>
 			<Dialog.Description>
+				{#if lazy && !defaultLoaded}
+					{defaultError ? 'Couldn\'t load the qualified professionals.' : 'Finding qualified professionals…'}
+				{:else}
 				{visible.length} qualified professional{visible.length === 1 ? '' : 's'} within {radiusMiles} miles{extendedLoaded
 					? ', including every experience level and pay range'
 					: ''}. The professional is notified by email and SMS.
+				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -229,7 +290,14 @@
 				</li>
 			{:else}
 				<li class="px-4 py-8 text-center text-sm text-muted-foreground">
+					{#if lazy && loadingDefault}
+						Loading…
+					{:else if lazy && defaultError}
+						<span class="text-destructive" role="alert">Couldn't load: {defaultError}</span>
+						<Button variant="link" class="h-auto p-0" on:click={loadDefault}>Try again</Button>
+					{:else}
 					No {mode === 'reassign' ? 'other ' : ''}qualified professionals within {radiusMiles} miles.
+					{/if}
 				</li>
 			{/each}
 		</ul>

@@ -46,7 +46,9 @@ export const AUDIT_ENTITY_TYPES = [
 	'CANDIDATES',
 	'USERS',
 	'SIGNATURE_REQUESTS',
-	'CONVERSATIONS'
+	'CONVERSATIONS',
+	/** Role permission rules (platform-api; entity id = the role key, e.g. ADMIN). */
+	'ROLES'
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
@@ -105,7 +107,8 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
 	CANDIDATES: 'professional',
 	USERS: 'user',
 	SIGNATURE_REQUESTS: 'signature request',
-	CONVERSATIONS: 'conversation'
+	CONVERSATIONS: 'conversation',
+	ROLES: 'role'
 };
 
 export const SOURCE_LABELS: Record<AuditSource, string> = {

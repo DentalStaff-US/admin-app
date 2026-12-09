@@ -8,6 +8,7 @@ import {
 	FileText,
 	GraduationCap,
 	HeartHandshake,
+	KeyRound,
 	History,
 	LifeBuoy,
 	Megaphone,
@@ -19,7 +20,8 @@ import {
 	Tags,
 	Upload,
 	UserRound,
-	Users
+	Users,
+	Wallet
 } from 'lucide-svelte';
 import type { AdminMenuItem } from './menu';
 
@@ -30,6 +32,7 @@ import type { AdminMenuItem } from './menu';
 export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	// People
 	{ area: 'People', label: 'Admins', href: '/admin/menu/admins', permission: 'admins.manage', icon: Shield, description: 'DTSS staff accounts and invites.' },
+	{ area: 'People', label: 'Roles & permissions', href: '/admin/menu/roles', permission: 'roles.manage', icon: KeyRound, description: 'What each role may do, and the platform defaults for practice staff.' },
 	{ area: 'People', label: 'Professionals', href: '/professionals', permission: 'professionals.manage', icon: UserRound, description: 'Every professional and their credentials.' },
 	{ area: 'People', label: 'Clients', href: '/clients', permission: 'practices.manage', icon: Building2, description: 'Practices, their locations and staff.' },
 	{ area: 'People', label: 'All users', href: '/admin/menu/users', permission: 'users.read', icon: Users, description: 'Search, suspend or sign in as any account.' },
@@ -37,6 +40,7 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	{ area: 'People', label: 'Blacklists', href: '/admin/menu/blacklists', permission: 'blacklist.add', icon: Ban, description: 'Professionals a practice has blocked.' },
 
 	// Billing
+	{ area: 'Billing', label: 'Wages due', href: '/payments/wages', permission: 'invoices.read', icon: Wallet, description: 'What each professional is owed per week; mark wages paid.' },
 	{ area: 'Billing', label: 'Timesheets', href: '/timesheets', permission: 'timesheets.approve', icon: ClipboardList, description: 'Review, approve and bill worked hours.' },
 	{ area: 'Billing', label: 'Affiliate program', href: '/admin/menu/affiliates', permission: 'affiliates.read', icon: HeartHandshake, description: 'Partners, commission, flagged referrals and payouts.' },
 	{ area: 'Billing', label: 'Application settings', href: '/admin/menu/application-settings', permission: 'settings.manage', icon: Settings2, description: 'Platform fees and defaults.' },

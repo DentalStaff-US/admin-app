@@ -8,6 +8,7 @@ import type { HandleServerError } from '@sveltejs/kit';
 import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
 import { USER_ROLES } from '$lib/config/constants';
 import { CANDIDATE_APP_DOMAIN } from '$lib/server/appUrls';
+import { loadAdminPermissions } from '$lib/server/authz/effective';
 import { logger } from '$lib/server/logger';
 import { installConsoleGuard } from '$lib/server/consoleGuard';
 import { isBotScanPath } from '$lib/server/noise';
@@ -169,6 +170,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	if (event.route.id?.startsWith('/(protected)/admin')) {
 		if (!checkIsAdmin(user?.role)) redirect(302, '/');
+	}
+
+	// An ADMIN's effective permissions come from platform-api (role rules and
+	// personal overrides); can() uses them. SUPERADMIN holds everything, no call.
+	// Null (API unreachable) leaves can() on the built-in defaults.
+	if (user?.role === USER_ROLES.ADMIN) {
+		user.permissions = await loadAdminPermissions(event);
 	}
 
 	return svelteKitHandler({ event, resolve, auth, building });

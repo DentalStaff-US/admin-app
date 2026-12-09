@@ -253,7 +253,7 @@ export function duplicateInvoices(scope: DashboardScope) {
 					paidCount: dupes.paidCount,
 					invoiceNumbers: dupes.invoiceNumbers,
 					firstCreatedAt: dupes.firstCreatedAt,
-					companyName: sql<string | null>`(select cc.company_name from client_companies cc where cc.client_id = "dupes"."client_id"::uuid order by cc.created_at limit 1)`,
+					companyName: sql<string | null>`(select cc.company_name from client_companies cc where cc.client_id = "dupes"."client_id" order by cc.created_at limit 1)`,
 					candidateFirstName: userTable.firstName,
 					candidateLastName: userTable.lastName,
 					weekBeginDate: timeSheetTable.weekBeginDate
