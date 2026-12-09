@@ -3595,6 +3595,7 @@ export async function approveTimesheet(
 				status: 'APPROVED',
 				totalHoursBilled: original.totalHoursWorked,
 				wagesStatus: 'WAGES_DUE',
+				wagesPaidAt: null,
 				approvedAt: new Date(),
 				approvedByUserId: userId,
 				...(feeSnapshot ?? {}),

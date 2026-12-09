@@ -44,7 +44,8 @@ export async function loadWageSheets(filter: { candidateId?: string; weekBeginDa
 			adjustedRate: timeSheetTable.adjustedHourlyRate,
 			requisitionRate: requisitionTable.hourlyRate,
 			expensesCents: expenses.cents,
-			wagesStatus: timeSheetTable.wagesStatus
+			wagesStatus: timeSheetTable.wagesStatus,
+			wagesPaidAt: timeSheetTable.wagesPaidAt
 		})
 		.from(timeSheetTable)
 		.leftJoin(candidateProfileTable, eq(candidateProfileTable.id, timeSheetTable.associatedCandidateId))
@@ -75,7 +76,8 @@ export async function loadWageSheets(filter: { candidateId?: string; weekBeginDa
 		hours: Number(r.hours) || 0,
 		rate: Number(r.adjustedRate ?? r.requisitionRate ?? 0) || 0,
 		approvedExpensesCents: Number(r.expensesCents) || 0,
-		wagesPaid: r.wagesStatus === 'WAGES_PAID'
+		wagesPaid: r.wagesStatus === 'WAGES_PAID',
+		wagesPaidAt: r.wagesStatus === 'WAGES_PAID' ? r.wagesPaidAt : null
 	}));
 }
 
@@ -107,7 +109,7 @@ export async function setWeeksWagesStatus(weeks: WeekRef[], to: 'WAGES_PAID' | '
 		const now = new Date();
 		const after = await tx
 			.update(timeSheetTable)
-			.set({ wagesStatus: to, updatedAt: now })
+			.set({ wagesStatus: to, wagesPaidAt: to === 'WAGES_PAID' ? now : null, updatedAt: now })
 			.where(inArray(timeSheetTable.id, before.map((t) => t.id)))
 			.returning();
 		const afterById = new Map(after.map((t) => [t.id, t]));

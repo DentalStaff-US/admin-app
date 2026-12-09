@@ -34,6 +34,8 @@ export type WageSheet = {
 	rate: number;
 	approvedExpensesCents: number;
 	wagesPaid: boolean;
+	/** When marked paid; null if unpaid (or paid before the date was recorded and not backfilled). */
+	wagesPaidAt?: Date | null;
 };
 
 /** A sheet with its share of the week's regular and overtime hours. */

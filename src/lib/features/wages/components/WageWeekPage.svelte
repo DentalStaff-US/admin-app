@@ -28,6 +28,8 @@
 			await update();
 		};
 	};
+	const paidOn = (d: Date | string) =>
+		new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 	const requisitionLabel = (l: WageWeek['lines'][number]) =>
 		[l.requisitionTitle || l.discipline, l.requisitionId ? `#${l.requisitionId}` : null].filter(Boolean).join(' ') || '—';
 </script>
@@ -77,7 +79,7 @@
 							<td class="px-4 py-3 text-right tabular-nums">
 								{centsText(l.totalCents)}
 								{#if l.approvedExpensesCents}<span class="block text-xs text-muted-foreground">incl. {centsText(l.approvedExpensesCents)} expenses</span>{/if}
-								<span class="block text-xs text-muted-foreground">{l.wagesPaid ? 'Paid' : 'Due'} · ${l.rate}/h</span>
+								<span class="block text-xs text-muted-foreground">{l.wagesPaid ? (l.wagesPaidAt ? `Paid ${paidOn(l.wagesPaidAt)}` : 'Paid') : 'Due'} · ${l.rate}/h</span>
 							</td>
 							<td class="px-4 py-3 text-right"><a href="/timesheets/{l.timesheetId}" class="text-primary-dark hover:underline">Timesheet</a></td>
 						</tr>
