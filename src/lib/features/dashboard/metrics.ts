@@ -66,7 +66,7 @@ export const METRICS = {
 		kind: 'informational',
 		window: 'live',
 		hint: () => 'Approved hours not yet paid to professionals, with overtime. Right now, not windowed.',
-		href: '/timesheets?tab=approved&wages=WAGES_DUE'
+		href: '/payments/wages'
 	},
 	// --- DTSS admins: pipeline and receivables ----------------------------
 	pipelineBilling: {

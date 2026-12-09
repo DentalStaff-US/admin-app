@@ -20,7 +20,8 @@ import {
 	Tags,
 	Upload,
 	UserRound,
-	Users
+	Users,
+	Wallet
 } from 'lucide-svelte';
 import type { AdminMenuItem } from './menu';
 
@@ -39,6 +40,7 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	{ area: 'People', label: 'Blacklists', href: '/admin/menu/blacklists', permission: 'blacklist.add', icon: Ban, description: 'Professionals a practice has blocked.' },
 
 	// Billing
+	{ area: 'Billing', label: 'Wages due', href: '/payments/wages', permission: 'invoices.read', icon: Wallet, description: 'What each professional is owed per week; mark wages paid.' },
 	{ area: 'Billing', label: 'Timesheets', href: '/timesheets', permission: 'timesheets.approve', icon: ClipboardList, description: 'Review, approve and bill worked hours.' },
 	{ area: 'Billing', label: 'Affiliate program', href: '/admin/menu/affiliates', permission: 'affiliates.read', icon: HeartHandshake, description: 'Partners, commission, flagged referrals and payouts.' },
 	{ area: 'Billing', label: 'Application settings', href: '/admin/menu/application-settings', permission: 'settings.manage', icon: Settings2, description: 'Platform fees and defaults.' },
