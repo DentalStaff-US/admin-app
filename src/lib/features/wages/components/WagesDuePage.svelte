@@ -78,7 +78,6 @@
 	const chosen = $derived(rows.filter((r) => selected.has(r.key)));
 	const chosenDue = $derived(chosen.filter((r) => r.status === 'DUE'));
 	const chosenPaid = $derived(chosen.filter((r) => r.status === 'PAID'));
-	const plural = (n: number, word = 'week') => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 	let paidOpen = $state(false);
 	let dueOpen = $state(false);
@@ -162,14 +161,14 @@
 					Select all
 				</label>
 				{#if selected.size > 0}
-					<span class="text-sm font-semibold">{plural(selected.size)} selected</span>
+					<span class="text-sm font-semibold">{selected.size} selected</span>
 					{#if chosenDue.length}
 						<Button size="sm" class="gap-1" on:click={() => (paidOpen = true)}>
-							<CircleDollarSign class="size-4" aria-hidden="true" /> Mark {plural(chosenDue.length)} paid
+							<CircleDollarSign class="size-4" aria-hidden="true" /> Mark {chosenDue.length} as Paid
 						</Button>
 					{/if}
 					{#if chosenPaid.length}
-						<Button variant="outline" size="sm" on:click={() => (dueOpen = true)}>Mark {plural(chosenPaid.length)} due</Button>
+						<Button variant="outline" size="sm" on:click={() => (dueOpen = true)}>Mark {chosenPaid.length} as Due</Button>
 					{/if}
 					<Button variant="ghost" size="sm" on:click={clear}>Clear</Button>
 				{/if}
@@ -217,26 +216,26 @@
 
 <ConfirmDialog
 	bind:open={paidOpen}
-	title={`Mark ${plural(chosenDue.length)} paid?`}
-	description={`Marks wages paid on every approved timesheet in ${plural(chosenDue.length)}, ${centsText(chosenDue.reduce((s, r) => s + r.totalCents, 0))} in total (weeks already part-paid count their full total here). Each change is recorded in the timesheet's history.`}
+	title={`Mark ${chosenDue.length} as Paid?`}
+	description={`Marks wages paid on every approved timesheet in the ${chosenDue.length} selected, ${centsText(chosenDue.reduce((s, r) => s + r.totalCents, 0))} in total (any already part-paid count their full total here). Each change is recorded in the timesheet's history.`}
 >
 	{#snippet confirm({ ready })}
 		<form method="POST" action="?/markPaid" use:enhance={submit}>
 			{#each chosenDue as r (r.key)}<input type="hidden" name="week" value={r.key} />{/each}
-			<Button type="submit" class="w-full sm:w-auto" disabled={!ready || submitting}>{submitting ? 'Saving…' : 'Mark paid'}</Button>
+			<Button type="submit" class="w-full sm:w-auto" disabled={!ready || submitting}>{submitting ? 'Saving…' : 'Mark as Paid'}</Button>
 		</form>
 	{/snippet}
 </ConfirmDialog>
 
 <ConfirmDialog
 	bind:open={dueOpen}
-	title={`Mark ${plural(chosenPaid.length)} due again?`}
-	description="Moves wages on these weeks' timesheets back to due. Each change is recorded in the timesheet's history."
+	title={`Mark ${chosenPaid.length} as Due?`}
+	description="Moves wages on the selected timesheets back to due. Each change is recorded in the timesheet's history."
 >
 	{#snippet confirm({ ready })}
 		<form method="POST" action="?/markDue" use:enhance={submit}>
 			{#each chosenPaid as r (r.key)}<input type="hidden" name="week" value={r.key} />{/each}
-			<Button type="submit" variant="outline" class="w-full sm:w-auto" disabled={!ready || submitting}>{submitting ? 'Saving…' : 'Mark due'}</Button>
+			<Button type="submit" variant="outline" class="w-full sm:w-auto" disabled={!ready || submitting}>{submitting ? 'Saving…' : 'Mark as Due'}</Button>
 		</form>
 	{/snippet}
 </ConfirmDialog>

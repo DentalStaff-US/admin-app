@@ -42,6 +42,7 @@ import type Stripe from 'stripe';
 import { error } from '@sveltejs/kit';
 import { disciplineTable } from '../schemas/skill';
 import { parseCompleteAddress } from '$lib/server/address';
+import { updateUserRecordingEmail } from './users';
 import { unbilledPlacementCondition } from '$lib/server/requisitions/unbilled';
 import { getShiftPipelineSummary } from '$lib/server/dashboard/shiftPipeline';
 import { emptyPipelineSummary, type PipelineRange } from '$lib/server/dashboard/shiftValueRule';
@@ -325,16 +326,12 @@ export async function setStaffRole(id: string, role: StaffRole) {
 }
 
 export async function updateAdminUserProfile(id: string, values: UpdateUser) {
-	const [result] = await db
-		.update(userTable)
-		.set({
-			...values,
-			updatedAt: new Date()
-		})
-		.where(and(eq(userTable.id, id), inArray(userTable.role, [...STAFF_ROLES])))
-		.returning();
-
-	return result;
+	const result = await updateUserRecordingEmail(
+		id,
+		{ ...values, updatedAt: new Date() },
+		{ where: and(eq(userTable.id, id), inArray(userTable.role, [...STAFF_ROLES])) }
+	);
+	return result ?? undefined;
 }
 
 /**
