@@ -65,7 +65,8 @@ import {
 	updateClientSchema
 } from '$lib/config/zod-schemas';
 import db from '$lib/server/database/drizzle';
-import { userTable, type User } from '$lib/server/database/schemas/auth';
+import type { User } from '$lib/server/database/schemas/auth';
+import { updateUser } from '$lib/server/database/queries/users';
 import {
 	clientCompanyTable,
 	type ClientCompany,
@@ -718,7 +719,7 @@ export const actions = {
 			if (posted('invoiceMethod')) profileUpdate.clientInvoiceMethod = form.data.invoiceMethod;
 
 			if (Object.keys(userUpdate).length > 1) {
-				await db.update(userTable).set(userUpdate).where(eq(userTable.id, client.user.id));
+				await updateUser(client.user.id, userUpdate);
 			}
 
 			if (Object.keys(profileUpdate).length > 1) {
