@@ -54,6 +54,25 @@ describe('decideAttribution — happy path', () => {
 		expect(d).toMatchObject({ action: 'CREATE', source: 'COOKIE' });
 	});
 
+	it('uses a code typed at signup when there is no link, without a first touch', () => {
+		const d = decideAttribution(input({ cookieCode: null, urlCode: null, enteredCode: 'WXYZ6789' }));
+		expect(d).toMatchObject({ action: 'CREATE', source: 'SELF_REPORTED', firstTouchAt: null, status: 'QUALIFIED' });
+	});
+
+	it('lets a link they clicked outrank a code they typed', () => {
+		expect(decideAttribution(input({ enteredCode: 'WXYZ6789' }))).toMatchObject({ source: 'COOKIE' });
+		expect(decideAttribution(input({ cookieCode: null, urlCode: 'ABCD2345', enteredCode: 'WXYZ6789' }))).toMatchObject({
+			source: 'URL'
+		});
+	});
+
+	it('applies the self-referral guard to a typed code too', () => {
+		const d = decideAttribution(
+			input({ cookieCode: null, enteredCode: 'WXYZ6789', signupEmail: 'owner@example.edu' })
+		);
+		expect(d).toMatchObject({ action: 'REJECT', source: 'SELF_REPORTED', reason: 'SELF_REFERRAL_SAME_EMAIL' });
+	});
+
 	it('attributes a professional referring a practice — no same-type restriction', () => {
 		const d = decideAttribution(input({ signupRole: 'CLIENT' }));
 		expect(d.action).toBe('CREATE');
@@ -90,6 +109,7 @@ describe('decideAttribution — invite precedence', () => {
 			action: 'REJECT',
 			affiliateId: 'aff_1',
 			codeId: 'code_1',
+			source: 'COOKIE',
 			reason: 'SUPERSEDED_BY_INVITE'
 		});
 	});

@@ -1,6 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { authenticateUser } from '$lib/server/serverUtils';
-import { resolveReferralForSignup } from '$lib/server/affiliate/signup';
+import { ENTERED_REFERRAL_NOT_FOUND, noteUnmatchedReferral, resolveReferralForSignup } from '$lib/server/affiliate/signup';
 import { applyAttribution } from '$lib/server/database/queries/affiliates';
 import { logger } from '$lib/server/logger';
 
@@ -19,7 +19,8 @@ import { logger } from '$lib/server/logger';
 export const POST: RequestHandler = async ({ request }) => {
 	const user = await authenticateUser(request);
 
-	let body: { code?: string; referredRole?: string } = {};
+	/** `code` from the ref cookie; `entered` is what they typed into the signup form. */
+	let body: { code?: string; entered?: string; referredRole?: string } = {};
 	try {
 		body = await request.json();
 	} catch {
@@ -29,6 +30,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const decision = await resolveReferralForSignup({
 		cookieValue: null,
 		urlCode: body.code ?? null,
+		enteredReferral: typeof body.entered === 'string' ? body.entered : null,
 		hasInvite: false,
 		signupUserId: user.id,
 		signupEmail: user.email,
@@ -40,11 +42,14 @@ export const POST: RequestHandler = async ({ request }) => {
 		referredRole: body.referredRole ?? user.role ?? 'CANDIDATE'
 	});
 
+	const unmatched = decision.action === 'SKIP' && decision.reason === ENTERED_REFERRAL_NOT_FOUND;
+	if (unmatched) await noteUnmatchedReferral(user.id, body.entered ?? '');
+
 	logger.info('affiliate attribution attempted', {
 		userId: user.id,
 		action: decision.action,
 		written: result.written
 	});
 
-	return json({ success: true, action: decision.action, written: result.written });
+	return json({ success: true, action: decision.action, written: result.written, unmatched });
 };

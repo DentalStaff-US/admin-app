@@ -41,6 +41,8 @@
 	$effect.pre(() => {
 		if (!editing) choice = move?.affiliateId ?? referral?.affiliateId ?? '';
 	});
+	const sourceLabel = (source: string) =>
+		({ MANUAL: 'set by an admin', SELF_REPORTED: 'entered by them at signup' })[source] ?? 'from their referral link';
 	const unchanged = $derived(choice === (referral?.affiliateId ?? ''));
 </script>
 
@@ -56,7 +58,7 @@
 			{#if referral}
 				<a href="/admin/menu/affiliates/{referral.affiliateId}" class="font-semibold text-primary-dark hover:underline">{label(referral)}</a>
 				{#if referral.status === 'PENDING'}<StatusBadge status="PENDING" label="Flagged for review" />{/if}
-				<span class="text-muted-foreground">· {referral.source === 'MANUAL' ? 'set by an admin' : 'from their referral link'}</span>
+				<span class="text-muted-foreground">· {sourceLabel(referral.source)}</span>
 			{:else}
 				<span class="text-muted-foreground">No affiliate</span>
 			{/if}
