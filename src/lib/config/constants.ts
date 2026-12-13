@@ -4,7 +4,6 @@ export const BRAND_BASE = '#2a93d1';
 
 export const APP_NAME = 'Dental Temps Staffing Solutions';
 export const CONTACT_EMAIL = 'dtss@dtstaffingsolutions.com';
-export const DOMAIN = 'https://internal.dtstaffingsolutions.com';
 /* WARNING!!! TERMS AND CONDITIONS AND PRIVACY POLICY
 WERE CREATED BY CHATGPT AS AN EXAMPLE ONLY.
 CONSULT A LAWYER AND DEVELOP YOUR OWN TERMS AND PRIVACY POLICY!!! */
