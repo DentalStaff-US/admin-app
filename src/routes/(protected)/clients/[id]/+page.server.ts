@@ -67,6 +67,8 @@ import {
 import db from '$lib/server/database/drizzle';
 import type { User } from '$lib/server/database/schemas/auth';
 import { updateUser } from '$lib/server/database/queries/users';
+import { loadReferredBy, setAffiliateAction } from '$lib/server/affiliate/referredBy';
+import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
 import {
 	clientCompanyTable,
 	type ClientCompany,
@@ -262,8 +264,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		? await getBlacklistedCandidatesForCompany(result.company.id)
 		: [];
 
+	// The account owner is the one an affiliate is credited for.
+	const referredBy = await loadReferredBy(user, checkIsAdmin(user?.role) ? result?.user?.id : null);
+
 	return result
 		? {
+				...referredBy,
 				user,
 				client: {
 					profile: result.profile,
@@ -357,6 +363,13 @@ const StaffLocationsSchema = z.object({
 });
 
 export const actions = {
+	/** Who referred this practice (credited through the account owner). */
+	setAffiliate: async (event: RequestEvent) => {
+		const found = await getClientProfileById(event.params.id as string).catch(() => null);
+		const who = found?.company?.companyName || found?.user?.email || 'This practice';
+		return setAffiliateAction(event, found?.user?.id, who);
+	},
+
 	updateStatus: async (event: RequestEvent) => {
 		const user = event.locals.user;
 		const { id: clientId } = event.params;

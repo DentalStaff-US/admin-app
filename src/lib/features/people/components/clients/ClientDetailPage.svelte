@@ -25,6 +25,7 @@
 	import ClientInvoices from './ClientInvoices.svelte';
 	import ClientLocations from './ClientLocations.svelte';
 	import ClientOverview from './ClientOverview.svelte';
+	import ReferredBySection from '../ReferredBySection.svelte';
 	import ClientProfileSheet from './ClientProfileSheet.svelte';
 	import ClientRequisitions from './ClientRequisitions.svelte';
 	import ClientStaff from './ClientStaff.svelte';
@@ -114,6 +115,11 @@
 			{#snippet children(active)}
 				{#if active === 'overview'}
 					<ClientOverview {client} {isAdmin} billingMismatchMessage={data.billingMismatchMessage} onEditProfile={() => (profileOpen = true)} onEditBilling={() => (billingOpen = true)} />
+					{#if isAdmin}
+						<div class="mt-6">
+							<ReferredBySection referral={data.referral} affiliateOptions={data.affiliateOptions} canManage={data.canManageReferral} {form} />
+						</div>
+					{/if}
 				{:else if active === 'locations'}
 					<ClientLocations clientId={client.profile.id} locations={client.locations ?? []} company={client.company} locationForm={data.locationForm} {isAdmin} />
 				{:else if active === 'staff'}

@@ -61,6 +61,7 @@ import {
 	getCommentsForCandidate
 } from '$lib/server/database/queries/admin';
 import { can } from '$lib/authz';
+import { loadReferredBy, setAffiliateAction } from '$lib/server/affiliate/referredBy';
 
 export const load: PageServerLoad = async (event) => {
 	const user = event.locals.user;
@@ -126,8 +127,11 @@ export const load: PageServerLoad = async (event) => {
 	// Fetch all experience levels
 	const experienceLevels = await db.select().from(experienceLevelTable);
 
+	const referredBy = await loadReferredBy(user, candidateResult?.candidate.user.id);
+
 	return candidateResult
 		? {
+				...referredBy,
 				user,
 				candidate: {
 					profile: candidateResult.candidate.profile,
@@ -170,6 +174,14 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions = {
+	/** Who referred this professional (affiliate attribution). */
+	setAffiliate: async (event) => {
+		const found = await getCandidateProfileById(event.params.id);
+		const u = found?.candidate.user;
+		const who = u ? [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email : 'They';
+		return setAffiliateAction(event, u?.id, who);
+	},
+
 	/**
 	 * Staff setting a professional's availability, typically from a phone call.
 	 *
