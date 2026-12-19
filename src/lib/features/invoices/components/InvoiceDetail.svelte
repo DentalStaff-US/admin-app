@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import { can } from '$lib/authz';
 	/**
 	 * Invoice detail, admin and practice (06 › Invoices): same structure and
@@ -98,6 +99,20 @@
 	let refundAmount = $state('');
 	let refundReason = $state<'duplicate' | 'requested_by_customer'>('requested_by_customer');
 	const refundTarget = $derived(refundable.find((p) => p.paymentIntentId === refundPi) ?? refundable[0]);
+	// Pay opens Stripe in a new tab, so the client keeps their place here; when
+	// they come back to this tab, reload the invoice so a payment shows up.
+	let awaitingPayment = $state(false);
+	$effect(() => {
+		if (!awaitingPayment) return;
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible') return;
+			awaitingPayment = false;
+			invalidateAll();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => document.removeEventListener('visibilitychange', onVisible);
+	});
+
 	$effect(() => {
 		if (refundOpen && refundable.length) {
 			refundPi = refundable[0].paymentIntentId;
@@ -142,7 +157,9 @@
 		{/snippet}
 		{#snippet actions()}
 			{#if canClientPay}
-				<Button href={inv.stripeHostedUrl}><CreditCard class="mr-2 size-4" aria-hidden="true" />Pay invoice</Button>
+				<Button href={inv.stripeHostedUrl} target="_blank" rel="noopener noreferrer" on:click={() => (awaitingPayment = true)}
+					><CreditCard class="mr-2 size-4" aria-hidden="true" />Pay invoice<span class="sr-only"> (opens in a new tab)</span></Button
+				>
 			{/if}
 			{#if showProcess}
 				<Button
@@ -162,7 +179,7 @@
 				<Button variant="outline" on:click={() => (reverseOpen = true)}><Undo2 class="mr-2 size-4" aria-hidden="true" />Reverse payment…</Button>
 			{/if}
 			{#if !isPaper && inv.stripePdfUrl}
-				<Button variant="outline" href={inv.stripePdfUrl}><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
+				<Button variant="outline" href={inv.stripePdfUrl} target="_blank" rel="noopener noreferrer"><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
 			{:else if isPaper}
 				<Button variant="outline" href="/invoices/{inv.id}/pdf" data-sveltekit-reload><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
 			{/if}
