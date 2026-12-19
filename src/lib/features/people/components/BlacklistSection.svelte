@@ -91,7 +91,7 @@
 					action={addAction}
 					fields={{ candidateId: searchResult.candidateId }}
 					title="Blacklist {name} for {practiceName}?"
-					description="{name} won't be matched with {practiceName} again, and any future shifts they hold there are cancelled."
+					description="{name} won't be matched with {practiceName} again, and any upcoming shifts they hold there are released and reopened for other professionals."
 					confirmLabel="Blacklist"
 					label="Blacklist"
 					icon={Ban}
