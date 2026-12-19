@@ -10,6 +10,8 @@
 	import { CreditCard, Download, RotateCcw, Undo2, XCircle } from 'lucide-svelte';
 	import FactGrid from '$dtss/FactGrid.svelte';
 	import Notice from '$dtss/Notice.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import Page from '$dtss/Page.svelte';
 	import Section from '$dtss/Section.svelte';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
@@ -278,7 +280,7 @@
 					{#if professional}
 						<div class="px-5 py-3 sm:px-6">
 							<dt class="text-muted-foreground">Professional</dt>
-							<dd class="font-semibold">{professional}</dd>
+							<dd class="font-semibold"><RecordLink href={recordHref.professional({ isAdmin }, d.candidate?.profile?.id)}>{professional}</RecordLink></dd>
 						</div>
 					{/if}
 					{#if isAdmin}

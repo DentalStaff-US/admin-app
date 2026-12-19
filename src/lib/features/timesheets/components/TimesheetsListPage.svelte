@@ -9,6 +9,8 @@
 	import EmptyState from '$dtss/EmptyState.svelte';
 	import Page from '$dtss/Page.svelte';
 	import PageHeader from '$dtss/PageHeader.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
 	import TabsWithCounts from '$dtss/TabsWithCounts.svelte';
 	import { pageHrefFor, sortHrefFor, withParam, type DataColumn } from '$dtss/tableState';
@@ -52,7 +54,7 @@
 
 	const columns = $derived<DataColumn<TimesheetListRow>[]>([
 		{ id: 'professional', header: 'Professional', value: (r) => r.professional, sortable: true },
-		...(isAdmin ? [{ id: 'practice', header: 'Practice', value: (r: TimesheetListRow) => r.practice ?? '—', sortable: true }] : []),
+		...(isAdmin ? [{ id: 'practice', header: 'Practice', cell: practiceCell, sortable: true }] : []),
 		{ id: 'request', header: 'Requisition', cell: requestCell },
 		{ id: 'week', header: 'Week', value: (r) => r.weekLabel, sortable: true, class: 'whitespace-nowrap' },
 		{ id: 'hours', header: 'Hours', value: (r) => hoursText(r.hours), numeric: true, sortable: true },
@@ -63,9 +65,13 @@
 	const clearHref = $derived(`${url.pathname}?tab=${query.tab}`);
 </script>
 
+{#snippet practiceCell(r: TimesheetListRow)}
+	<RecordLink href={recordHref.practice({ isAdmin }, r.clientId)}>{r.practice ?? '—'}</RecordLink>
+{/snippet}
+
 {#snippet requestCell(r: TimesheetListRow)}
 	<span class="block">{r.discipline ?? '—'}</span>
-	{#if r.requisitionId}<span class="block text-xs text-muted-foreground">Req #{r.requisitionId}</span>{/if}
+	{#if r.requisitionId}<span class="block text-xs text-muted-foreground"><RecordLink href={recordHref.requisition(r.requisitionId)}>Req #{r.requisitionId}</RecordLink></span>{/if}
 {/snippet}
 
 {#snippet statusCell(r: TimesheetListRow)}
@@ -78,9 +84,9 @@
 {#snippet mobile(r: TimesheetListRow)}
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0">
-			<p class="truncate font-semibold">{r.professional}</p>
+			<p class="truncate font-semibold"><RecordLink raised href={recordHref.professional({ isAdmin }, r.candidateId)}>{r.professional}</RecordLink></p>
 			<p class="truncate text-sm text-muted-foreground">
-				{[isAdmin ? r.practice : null, r.discipline].filter(Boolean).join(' · ')}
+				{#if isAdmin && r.practice}<RecordLink raised href={recordHref.practice({ isAdmin }, r.clientId)}>{r.practice}</RecordLink>{#if r.discipline}{' · '}{/if}{/if}{r.discipline ?? ''}
 			</p>
 			<p class="text-sm text-muted-foreground">{r.weekLabel} · <span class="tabular-nums">{hoursText(r.hours)} h</span></p>
 		</div>

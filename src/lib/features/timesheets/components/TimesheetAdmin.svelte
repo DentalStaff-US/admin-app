@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { recordHref } from '$dtss/recordHref';
 	import { can } from '$lib/authz';
 	import { page } from '$app/state';
 	/**
@@ -167,9 +168,12 @@
 
 	<TimesheetFacts
 		professional={v.name}
+		professionalHref={recordHref.professional({ isAdmin: true }, t.candidate?.id)}
 		professionalDetail={[t.candidate?.puid ? `#${t.candidate.puid}` : null, `Comp code ${t.candidate?.workersCompCode ?? 'N/A'}`].filter(Boolean).join(' · ')}
 		practice={t.clientCompanyName ?? '—'}
-		practiceDetail="{v.discipline} · Req #{v.requisitionId}"
+		practiceHref={recordHref.practice({ isAdmin: true }, data.requisition?.company?.clientId)}
+		practiceDetail={v.discipline}
+		requisitionId={v.requisitionId}
 		week={v.week}
 		hours={editing ? totalHours : parseFloat(t.totalHoursWorked || '0')}
 		total={v.summary.total}

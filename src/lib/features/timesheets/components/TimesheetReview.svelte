@@ -106,7 +106,8 @@
 		professional={v.name}
 		professionalDetail={t.candidate?.email ?? null}
 		practice={t.clientCompanyName ?? '—'}
-		practiceDetail="{v.discipline} · Req #{v.requisitionId}"
+		practiceDetail={v.discipline}
+		requisitionId={v.requisitionId}
 		week={v.week}
 		hours={parseFloat(t.totalHoursWorked || '0')}
 		total={v.summary.total}
