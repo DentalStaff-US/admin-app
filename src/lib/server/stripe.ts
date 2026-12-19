@@ -3,7 +3,25 @@ import type { InvoiceLineCategory } from '$lib/server/invoices/lineCategory';
 import * as dotenv from 'dotenv';
 import { logger } from '$lib/server/logger';
 dotenv.config();
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+
+/**
+ * Sprint 2: money moved to platform-api, and STRIPE_SECRET_KEY leaves this
+ * service after one pay cycle. Many modules still import this file (types,
+ * the old webhook until it's retired), and `new Stripe(undefined)` throws at
+ * import, which would take down every page that imports queries/billing. So:
+ * a real client while the key is set; without it, a stand-in that only throws
+ * if something actually tries to call Stripe from here.
+ */
+function unavailableStripe(): Stripe {
+	return new Proxy({} as Stripe, {
+		get(_t, prop) {
+			if (prop === 'then') return undefined; // not a thenable
+			throw new Error(`Stripe is called from platform-api now (tried stripe.${String(prop)} in the admin app without STRIPE_SECRET_KEY)`);
+		}
+	});
+}
+
+export const stripe: Stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : unavailableStripe();
 
 // Stripe added `quantity_decimal` (fractional invoice-item quantities) in API
 // version 2026-03-25.dahlia. The installed SDK pins an older version, so we set

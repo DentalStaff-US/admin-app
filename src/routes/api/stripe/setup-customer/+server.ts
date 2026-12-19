@@ -9,19 +9,15 @@
 
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { ensureStripeCustomer, createSetupCheckoutSession } from '$lib/server/stripe';
-import { resolveBillingRecipient, toStripeAddress } from '$lib/server/billing/recipients';
+import { api, unwrap } from '$lib/server/api';
 import { getClientProfileById } from '$lib/server/database/queries/clients';
-import {
-	recordBillingSetupPending,
-	syncBillingFromStripe
-} from '$lib/server/database/queries/billing';
 import { logger } from '$lib/server/logger';
 import { EmailService } from '$lib/server/email/emailService';
 import { EMAIL_TEMPLATES } from '$lib/server/email/templates';
 import { can } from '$lib/authz';
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, locals } = event;
 	const user = locals.user;
 
 	// Sends the practice its payment-setup link: practice onboarding, not a money movement.
@@ -47,47 +43,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// payment method, short-circuit without resetting pending=true or
 		// creating a stale Checkout session. This heals drift caused by
 		// previous "Resend Link" clicks AND keeps repeat clicks idempotent.
-		const state = await syncBillingFromStripe(clientId);
-		if (state.hasPaymentMethod) {
-			return json({
-				alreadySetUp: true,
-				message: 'Client is already set up.'
-			});
+		// platform-api: heals the setup state from Stripe, creates/updates the
+		// customer and returns a Checkout setup link. This app emails it.
+		const setup = unwrap(
+			await api(event, 'admin').POST('/payments/clients/{clientId}/billing/setup-session', { params: { path: { clientId } } })
+		);
+		if (setup.alreadySetUp || !setup.url) {
+			return json({ alreadySetUp: true, message: 'Client is already set up.' });
 		}
+		const url = setup.url;
 
-		// Stripe's customer email drives its receipts and dunning, so it should be
-		// the billing contact rather than the login email. Falls back to the
-		// account email when no billing contact is set.
-		const billingRecipient = await resolveBillingRecipient(clientId);
-
-		const customerId = await ensureStripeCustomer({
-			clientId,
-			userId: clientData.user.id,
-			email: billingRecipient?.email ?? clientData.user.email,
-			...(billingRecipient?.address ? { address: toStripeAddress(billingRecipient.address) } : {}),
-			name: `${clientData.user.firstName} ${clientData.user.lastName}`,
-			existingCustomerId: state.stripeCustomerId
-		});
-
-		const origin = request.headers.get('origin') ?? '';
-		const { url } = await createSetupCheckoutSession({
-			customerId,
-			clientId,
-			userId: clientData.user.id,
-			successUrl: `${origin}/setup-complete`,
-			cancelUrl: `${origin}/setup-complete`
-		});
-
-		await recordBillingSetupPending({
-			clientId,
-			userId: clientData.user.id,
-			stripeCustomerId: customerId
-		});
-
-		// Email the link to the customer so they can finish setup even when they're
-		// not in front of an admin (the whole point of "Resend Setup Link"). Don't
-		// fail the request if the email errors — the admin still gets the copyable
-		// link in the response.
 		let emailed = false;
 		try {
 			const emailService = new EmailService();

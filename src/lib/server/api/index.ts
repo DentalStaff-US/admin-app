@@ -57,6 +57,16 @@ export function api<S extends Surface>(event: RequestEvent, surface: S): ApiClie
 }
 
 /**
+ * This app calling platform-api as itself (the system surface): cron job
+ * shells, the billing nudge after an approval, the outbox consumer. No user.
+ */
+export function serviceApi(requestId?: string | null): ApiClient<'system'> {
+	const baseUrl = env.PLATFORM_API_URL;
+	if (!baseUrl) throw new Error('PLATFORM_API_URL is not set');
+	return createApiClient('system', { userId: null, asService: true, requestId: requestId ?? null }, { baseUrl, signingKey: signingKey() });
+}
+
+/**
  * WRONG_APP → redirect to the user's home app, ending this app's session
  * first when `endSession` (parity with hooks.server.ts's candidate redirect).
  * Rethrows every other error.

@@ -20,11 +20,10 @@ import {
 	getRequisitionTimesheets,
 	getRequisitionDetailsByIdAdmin,
 	closeAllUpcomingRecurrenceDays,
-	createInvoiceRecord,
-	createPaperInvoiceRecord,
 	linkWorkdayToOpenTimesheet
 } from '$lib/server/database/queries/requisitions';
-import { createStripeInvoice, withCardProcessingFee } from '$lib/server/stripe';
+import { randomUUID } from 'node:crypto';
+import { api, ApiError, unwrap } from '$lib/server/api';
 import { z } from 'zod';
 import { fail, redirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
@@ -39,11 +38,9 @@ import {
 	getAllClientLocationsByCompanyId,
 	getClientCompanyByClientId,
 	getClientIdByCompanyId,
-	getClientProfileById,
 	getClientProfileByStaffUserId,
 	getClientProfilebyUserId,
 	getClientStaffProfilebyUserId,
-	getClientSubscription,
 	getLocationByIdForCompany
 } from '$lib/server/database/queries/clients';
 import { getClientProfileByIdAdmin } from '$lib/server/database/queries/admin';
@@ -51,8 +48,7 @@ import { getQualifiedProfessionalsForRequisition } from '$lib/server/database/qu
 import type { ClientCompanyStaffProfile } from '$lib/server/database/schemas/client';
 import {
 	convertRecurrenceDayToUTC,
-	getUserTimezone,
-	dueDateEndOfDayInTimezone
+	getUserTimezone
 } from '$lib/_helpers/UTCTimezoneUtils';
 import { setFlash } from 'sveltekit-flash-message/server';
 import {
@@ -70,10 +66,8 @@ import {
 	notifyCandidateAssignedToWorkdays,
 	notifyWorkdayChanged,
 	notifyWorkdayDeleted,
-	notifyInvoiceCreated,
 	notifyRequisitionComment
 } from '$lib/server/notifications/transactional';
-import { resolveBillingRecipient } from '$lib/server/billing/recipients';
 import db from '$lib/server/database/drizzle';
 import { eq, inArray } from 'drizzle-orm';
 import { workdayTable, recurrenceDayTable } from '$lib/server/database/schemas/requisition';
@@ -923,92 +917,28 @@ export const actions = {
 
 			const lineItems = await invoiceLineItemSchema.parseAsync(form.data.items);
 			const clientId = await getClientIdByCompanyId(requisition.companyId);
-			const clientResult = await getClientProfileById(clientId);
-			// Invoices address the billing contact, not the account owner's login
-			// email; the resolver falls back to the owner when none is set.
-			const billingRecipient = await resolveBillingRecipient(clientId);
-			const customerName =
-				billingRecipient?.name ?? `${clientResult.user.firstName} ${clientResult.user.lastName}`;
-			const customerEmail = billingRecipient?.email ?? clientResult.user.email;
 
-			if (form.data.invoiceMethod === 'PAPER') {
-				const paperInvoice = await createPaperInvoiceRecord(
-					{
+			// platform-api bills it (billing contact, Stripe or paper, card fee, email),
+			// keyed so a retried submit can't bill twice.
+			unwrap(
+				await api(event, 'admin').POST('/payments/invoices', {
+					params: { header: { 'idempotency-key': `placement-${requisitionId}-${randomUUID()}` } },
+					body: {
 						clientId,
-						amountInDollars: form.data.amount.toFixed(2),
-						dueDate: form.data.dueDate,
-						description: form.data.description,
+						method: form.data.invoiceMethod === 'PAPER' ? 'PAPER' : 'STRIPE',
+						description: form.data.description ?? '',
+						dueDate: form.data.dueDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
 						requisitionId,
-						sourceType: 'other',
-						lineItems: lineItems.map((item) => ({
-							id: crypto.randomUUID(),
-							description: item.description ?? null,
-							quantity: item.quantity,
-							rate: item.rate,
-							unit_amount: Math.round(item.rate * 100),
-							unit_amount_excluding_tax: Math.round(item.rate * 100),
-							amount: Math.round(item.amount * 100),
-							currency: 'usd',
-							type: 'paper' as const,
-							category: 'PLACEMENT_FEE' as const
-						})),
-						customerEmail,
-						customerName
-					},
-					user.id
-				);
-
-				if (paperInvoice?.id) {
-					await notifyInvoiceCreated({
-						invoiceId: paperInvoice.id,
-						dueDate: paperInvoice.dueDate
-					});
-				}
-			} else {
-				const stripeCustomerId = await getClientSubscription(clientId);
-				if (!stripeCustomerId) {
-					return setError(form, 'Stripe customer not configured for this client');
-				}
-				// End-of-day in the business timezone keeps "due today" picks safely
-				// in the future when the admin is west of UTC at submit time.
-				const dueDate = dueDateEndOfDayInTimezone(form.data.dueDate)?.toISOString();
-				// Adds a card processing fee (3%) for card-paying clients.
-				const invoiceLineItems = await withCardProcessingFee(
-					stripeCustomerId,
-					lineItems.map((item) => ({
-						amountInCents: Math.round(item.amount * 100),
-						description: item.description || '',
-						quantity: item.quantity || 1,
-						unitAmountInCents: Math.round(item.rate * 100),
-						currency: 'usd'
-					}))
-				);
-				const stripeInvoice = await createStripeInvoice(
-					stripeCustomerId,
-					invoiceLineItems,
-					{ clientId, userId: clientResult.user.id, requisitionId: String(requisitionId) },
-					form.data.description,
-					dueDate
-				);
-				const invoiceRow = await createInvoiceRecord(
-					{
-						clientId,
-						stripeInvoice,
-						amountInDollars: (stripeInvoice.amount_due / 100).toFixed(2),
-						requisitionId,
-						sourceType: 'other'
-					},
-					user.id
-				);
-
-				if (invoiceRow?.id) {
-					await notifyInvoiceCreated({
-						invoiceId: invoiceRow.id,
-						hostedUrl: stripeInvoice.hosted_invoice_url,
-						dueDate: invoiceRow.dueDate
-					});
-				}
-			}
+						lineCategory: 'PLACEMENT_FEE',
+						lines: lineItems.map((item) => ({
+							description: item.description ?? '',
+							quantity: item.quantity || 1,
+							rateCents: Math.round(item.rate * 100),
+							amountCents: Math.round(item.amount * 100)
+						}))
+					}
+				})
+			);
 
 			setFlash({ type: 'success', message: 'Invoice created successfully' }, event);
 			return message(form, 'Invoice created successfully');
@@ -1018,7 +948,7 @@ export const actions = {
 				requisitionId,
 				distinctId: user?.id
 			});
-			setFlash({ type: 'error', message: 'Failed to create invoice' }, event);
+			setFlash({ type: 'error', message: err instanceof ApiError ? `Failed to create invoice: ${err.message}` : 'Failed to create invoice' }, event);
 			return setError(form, 'Failed to create invoice');
 		}
 	},

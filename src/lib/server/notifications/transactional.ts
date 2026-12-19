@@ -1497,6 +1497,44 @@ export async function notifyInvoicePaymentProcessed(invoiceId: string): Promise<
 }
 
 /**
+ * A bank (ACH) payment on an invoice has started and is processing — tell the
+ * client it was received so they don't pay twice while it clears.
+ */
+export async function notifyInvoicePaymentProcessing(invoiceId: string, amount: number): Promise<void> {
+	try {
+		const invRow = await getInvoiceCoreFields(invoiceId);
+		if (!invRow) return;
+		const client = await resolveBillingRecipient(invRow.clientId);
+		if (!client) return;
+
+		await dispatch('invoicePaymentProcessing', [
+			safeEmail(
+				'invoicePaymentProcessing',
+				client.email,
+				() => {
+					const t = EMAIL_TEMPLATES.invoicePaymentProcessingNotificationEmail({
+						clientName: client.name,
+						requisitionNumber: invRow.requisitionId ? String(invRow.requisitionId) : null,
+						description: invRow.description ?? null,
+						invoiceId: invRow.id,
+						transactionAmount: `$${amount.toFixed(2)}`
+					});
+					return emailService.sendEmail({
+						to: [{ email: client.email, name: client.name }],
+						subject: t.subject,
+						html: t.htmlEmail,
+						text: t.textEmail
+					});
+				},
+				{ entityType: 'INVOICES', entityId: invRow.id }
+			)
+		]);
+	} catch (e) {
+		console.error('[transactional:invoicePaymentProcessing] top-level error:', e);
+	}
+}
+
+/**
  * Manual paper transaction recorded against an invoice — email the client.
  */
 export async function notifyMiscellaneousTransaction(args: {
