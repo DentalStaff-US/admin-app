@@ -12,7 +12,7 @@
 	import type { DataColumn } from '$dtss/tableState';
 	import { Button } from '$lib/components/ui/button';
 	import { cn } from '$lib/utils';
-	import { LEDGER_KIND_LABEL, LEDGER_KIND_STATUS, LEDGER_SOURCE_LABEL, signedUsd, type LedgerItem, type LedgerPage } from '../money';
+	import { LEDGER_KIND_LABEL, LEDGER_KIND_STATUS, LEDGER_SOURCE_LABEL, signedUsd, usd, type LedgerItem, type LedgerPage } from '../money';
 
 	let {
 		ledger,
@@ -34,6 +34,8 @@
 		else u.searchParams.delete('cursor');
 		return `${u.pathname}${u.search}`;
 	};
+	/** Payouts and affiliate transfers move the platform's own money on; they show where it went, unsigned. */
+	const transferTo = (r: LedgerItem) => (r.kind === 'PAYOUT_PAID' ? 'bank' : r.kind === 'AFFILIATE_TRANSFER' ? 'affiliate' : null);
 	/** The amount billed on an invoice-created row lives in metadata; the row itself moves no money. */
 	const billedOf = (r: LedgerItem) => {
 		const v = Number((r.metadata as Record<string, unknown>)?.amountDue);
@@ -42,7 +44,7 @@
 
 	const columns: DataColumn<LedgerItem>[] = [
 		{ id: 'when', header: 'When', value: (r) => when(r.occurredAt), class: 'whitespace-nowrap tabular-nums' },
-		{ id: 'kind', header: 'Event', cell: kindCell },
+		{ id: 'kind', header: 'Event', cell: kindCell, class: 'whitespace-nowrap' },
 		{ id: 'amount', header: 'Amount', cell: amountCell, numeric: true },
 		{ id: 'invoice', header: 'Invoice', cell: invoiceCell },
 		{ id: 'practice', header: 'Practice', cell: practiceCell },
@@ -52,14 +54,19 @@
 
 {#snippet kindCell(r: LedgerItem)}<StatusBadge status={LEDGER_KIND_STATUS[r.kind]} label={LEDGER_KIND_LABEL[r.kind]} />{/snippet}
 {#snippet amountCell(r: LedgerItem)}
-	{#if r.amountCents !== 0}
-		<span class={cn('font-semibold', r.amountCents > 0 ? 'text-status-positive-fg' : 'text-foreground')}>{signedUsd(r.amountCents)}</span>
+	{#if transferTo(r)}
+		<!-- The platform's own money moving out of Stripe: not a loss, so no minus sign. -->
+		<span class="whitespace-nowrap text-muted-foreground">{usd(Math.abs(r.amountCents))} <span class="text-xs">to {transferTo(r)}</span></span>
+	{:else if r.amountCents !== 0}
+		<span class={cn('whitespace-nowrap font-semibold', r.amountCents > 0 ? 'text-status-positive-fg' : 'text-foreground')}>{signedUsd(r.amountCents)}</span>
 	{:else if billedOf(r)}
-		<span class="text-muted-foreground" title="Billed, not yet collected">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(billedOf(r)!)} billed</span>
+		<span class="whitespace-nowrap text-muted-foreground" title="Billed, not yet collected">{usd(Math.round(billedOf(r)! * 100))} billed</span>
 	{:else}<span class="text-muted-foreground">—</span>{/if}
 {/snippet}
 {#snippet invoiceCell(r: LedgerItem)}
-	{#if r.invoiceId}<RecordLink href={recordHref.invoice(r.invoiceId)}>{r.invoiceNumber ?? 'Invoice'}</RecordLink>{:else if r.stripeObjectId}<code class="text-xs text-muted-foreground">{r.stripeObjectId}</code>{:else}—{/if}
+	{#if r.invoiceId}<RecordLink href={recordHref.invoice(r.invoiceId)}>{r.invoiceNumber ?? 'Invoice'}</RecordLink>
+	{:else if r.stripeObjectId?.startsWith('po_')}<RecordLink href={`/payments/payouts/${r.stripeObjectId}`}>Payout</RecordLink>
+	{:else if r.stripeObjectId}<code class="text-xs text-muted-foreground">{r.stripeObjectId}</code>{:else}—{/if}
 {/snippet}
 {#snippet practiceCell(r: LedgerItem)}
 	{#if r.practiceName}<RecordLink href={recordHref.practice(admin, r.clientId)}>{r.practiceName}</RecordLink>{:else}<span class="text-muted-foreground">—</span>{/if}
@@ -76,7 +83,9 @@
 			</p>
 			<p class="text-xs text-muted-foreground">{when(r.occurredAt)} · {LEDGER_SOURCE_LABEL[r.source] ?? r.source}</p>
 		</div>
-		<p class={cn('shrink-0 font-semibold tabular-nums', r.amountCents > 0 && 'text-status-positive-fg')}>{r.amountCents ? signedUsd(r.amountCents) : '—'}</p>
+		<p class={cn('shrink-0 font-semibold tabular-nums', r.amountCents > 0 && 'text-status-positive-fg', transferTo(r) && 'font-normal text-muted-foreground')}>
+			{transferTo(r) ? `${usd(Math.abs(r.amountCents))} to ${transferTo(r)}` : r.amountCents ? signedUsd(r.amountCents) : '—'}
+		</p>
 	</div>
 {/snippet}
 
