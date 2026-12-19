@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { LifeBuoy, Plus, Search } from 'lucide-svelte';
 	import { format } from 'date-fns';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -14,7 +16,7 @@
 
 	type Ticket = {
 		supportTicket: { id: string; ticketNumber?: number | null; title: string; status: string | null; createdAt: Date | string; updatedAt: Date | string };
-		reportedBy?: { firstName?: string | null; lastName?: string | null; role?: string | null } | null;
+		reportedBy?: { id?: string | null; firstName?: string | null; lastName?: string | null; role?: string | null } | null;
 	};
 
 	let {
@@ -66,7 +68,7 @@
 	<span class="ml-1">{t.supportTicket.title}</span>
 {/snippet}
 {#snippet reporterCell(t: Ticket)}
-	<span class="block font-semibold">{fullName(t.reportedBy)}</span>
+	<span class="block font-semibold"><RecordLink href={recordHref.user({ isAdmin }, t.reportedBy?.id)}>{fullName(t.reportedBy)}</RecordLink></span>
 	<span class="block text-xs text-muted-foreground">{supportRoleLabel(t.reportedBy?.role)}</span>
 {/snippet}
 {#snippet statusCell(t: Ticket)}<StatusBadge status={t.supportTicket.status} />{/snippet}

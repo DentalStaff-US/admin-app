@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { goto } from '$app/navigation';
 	import { Columns, Rows, Workflow } from 'lucide-svelte';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -57,6 +59,7 @@
 
 	const columns: DataColumn<PipelineRow>[] = [
 		{ id: 'request', header: 'Requisition', cell: requestCell },
+		{ id: 'practice', header: 'Practice', cell: practiceCell },
 		{ id: 'interested', header: 'Interested', numeric: true, cell: interestedCell },
 		{ id: 'applied', header: 'Applied', numeric: true, cell: appliedCell },
 		{ id: 'recommended', header: 'Recommended', numeric: true, cell: recommendedCell },
@@ -94,8 +97,12 @@
 {#snippet requestCell(r: PipelineRow)}
 	<span class="flex flex-col">
 		<span>#{r.id} · {title(r)}</span>
-		<span class="text-xs font-normal text-muted-foreground">{r.companyName} · {r.locationName}</span>
 	</span>
+{/snippet}
+
+{#snippet practiceCell(r: PipelineRow)}
+	<span class="block"><RecordLink href={recordHref.practice({ isAdmin: true }, r.clientId)}>{r.companyName}</RecordLink></span>
+	<span class="block text-xs text-muted-foreground"><RecordLink href={recordHref.location({ isAdmin: true }, { clientId: r.clientId, locationId: r.locationId })}>{r.locationName}</RecordLink></span>
 {/snippet}
 
 {#snippet feeCell(r: PipelineRow)}
@@ -108,7 +115,7 @@
 
 {#snippet mobile(r: PipelineRow)}
 	<p class="font-semibold">#{r.id} · {title(r)}</p>
-	<p class="text-sm text-muted-foreground">{r.companyName} · {r.locationName}</p>
+	<p class="text-sm text-muted-foreground"><RecordLink raised href={recordHref.practice({ isAdmin: true }, r.clientId)}>{r.companyName}</RecordLink> · <RecordLink raised href={recordHref.location({ isAdmin: true }, { clientId: r.clientId, locationId: r.locationId })}>{r.locationName}</RecordLink></p>
 	<dl class="mt-2 grid grid-cols-4 gap-2 text-center text-sm">
 		{#each [['Interested', r.counts.interested], ['Applied', r.counts.applied], ['Recomm.', r.counts.recommended], ['Hired', r.counts.hired]] as [label, n] (label)}
 			<div class="rounded-md bg-muted px-1 py-1.5">
@@ -194,7 +201,7 @@
 									<a href={`/requisitions/${r.id}`} class="text-sm font-bold after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring">
 										{title(r)}
 									</a>
-									<p class="text-xs text-muted-foreground">#{r.id} · {r.companyName}</p>
+									<p class="text-xs text-muted-foreground">#{r.id} · <RecordLink raised href={recordHref.practice({ isAdmin: true }, r.clientId)}>{r.companyName}</RecordLink></p>
 									<p class="relative z-10 mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
 										<a class="hover:underline" href={stageHref(r, 'interested')}><b class="tabular-nums">{r.counts.interested}</b> interested</a>
 										<a class="hover:underline" href={stageHref(r, 'applied')}><b class="tabular-nums">{r.counts.applied + r.counts.recommended}</b> applied</a>

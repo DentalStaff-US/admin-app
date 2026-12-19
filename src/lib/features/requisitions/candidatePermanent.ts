@@ -10,6 +10,9 @@ export type CandidatePermanentItem = {
 	disciplineName: string;
 	companyName: string;
 	locationName: string;
+	/** For the practice/location links (admin page). */
+	clientId?: string | null;
+	locationId?: string | null;
 	requestStatus: string;
 	stage: ApplicantStage;
 	/** When they saved it, or when the application was created. */
@@ -25,6 +28,8 @@ type ActivityBase = {
 	disciplineName: string | null;
 	companyName: string | null;
 	locationName: string | null;
+	clientId?: string | null;
+	locationId?: string | null;
 };
 
 /**
@@ -47,7 +52,9 @@ export function mergeCandidateActivity(
 		requestStatus: r.requestStatus,
 		disciplineName: r.disciplineName ?? '',
 		companyName: r.companyName ?? '',
-		locationName: r.locationName ?? ''
+		locationName: r.locationName ?? '',
+		clientId: r.clientId ?? null,
+		locationId: r.locationId ?? null
 	});
 	for (const s of saves) {
 		byReq.set(s.requisitionId, {

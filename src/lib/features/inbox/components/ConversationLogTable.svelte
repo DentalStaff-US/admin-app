@@ -50,7 +50,7 @@
 
 	const columns: DataColumn<ConversationLogRow>[] = [
 		{ id: 'participants', header: 'Between', cell: between },
-		{ id: 'about', header: 'About', value: (r) => [r.disciplineName, r.practiceName].filter(Boolean).join(' · ') || '—' },
+		{ id: 'about', header: 'About', cell: aboutCell },
 		{ id: 'last', header: 'Last message', cell: last, class: 'max-w-md' },
 		{ id: 'count', header: 'Messages', value: (r) => r.messageCount, numeric: true },
 		{ id: 'when', header: 'Last activity', cell: when, class: 'whitespace-nowrap' }
@@ -61,6 +61,10 @@
 		goto(conversationLogUrl(draft));
 	}
 </script>
+
+{#snippet aboutCell(r: ConversationLogRow)}
+	{#if r.disciplineName || r.practiceName}{r.disciplineName ?? ''}{#if r.disciplineName && r.practiceName}{' · '}{/if}<RecordLink href={recordHref.practice({ isAdmin: true }, r.practiceClientId)}>{r.practiceName ?? ''}</RecordLink>{:else}—{/if}
+{/snippet}
 
 {#snippet between(r: ConversationLogRow)}
 	{#each r.participants as p (p.userId)}

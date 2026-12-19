@@ -53,7 +53,7 @@
 							<p class="font-semibold"><RecordLink href={recordHref.workday(s.requisitionId, s.id)}>{s.disciplineName}</RecordLink></p>
 							<p class="text-sm tabular-nums text-muted-foreground">{formatTimeRange(s.dayStart, s.dayEnd, s.timezone)}</p>
 							<p class="mt-1 text-sm">
-								{#if s.professionalName}{s.professionalName}{:else}<span class="text-muted-foreground">Nobody booked yet</span>{/if}
+								{#if s.professionalName}<RecordLink href={recordHref.professional({ isAdmin: true }, s.candidateId)}>{s.professionalName}</RecordLink>{:else}<span class="text-muted-foreground">Nobody booked yet</span>{/if}
 							</p>
 						</div>
 						<div class="flex shrink-0 flex-col items-end gap-2">

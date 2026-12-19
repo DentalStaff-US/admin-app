@@ -131,7 +131,7 @@
 						{isAdmin}
 					/>
 				{:else if active === 'requisitions'}
-					<ClientRequisitions requisitions={data.requisitions ?? []} recurrenceDays={data.recurrenceDays ?? []} {isAdmin} onNew={() => (requisitionOpen = true)} />
+					<ClientRequisitions requisitions={data.requisitions ?? []} recurrenceDays={data.recurrenceDays ?? []} {isAdmin} clientId={client.profile.id} onNew={() => (requisitionOpen = true)} />
 				{:else if active === 'invoices'}
 					<ClientInvoices invoices={data.invoices ?? []} onNew={needsCustomerSetup || !canOneOffInvoice ? undefined : () => (invoiceOpen = true)} />
 				{:else if active === 'documents'}

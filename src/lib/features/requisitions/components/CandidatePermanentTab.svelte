@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { Briefcase } from 'lucide-svelte';
 	import { format } from 'date-fns';
 	import EmptyState from '$dtss/EmptyState.svelte';
@@ -60,7 +62,7 @@
 										{item.title || item.disciplineName}
 									</a>
 									<p class="text-sm text-muted-foreground">
-										#{item.requisitionId} · {item.companyName} · {item.locationName}
+										#{item.requisitionId} · <RecordLink raised href={recordHref.practice({ isAdmin: true }, item.clientId)}>{item.companyName}</RecordLink> · <RecordLink raised href={recordHref.location({ isAdmin: true }, { clientId: item.clientId, locationId: item.locationId })}>{item.locationName}</RecordLink>
 									</p>
 								</div>
 								<div class="flex flex-wrap items-center gap-2 text-sm">

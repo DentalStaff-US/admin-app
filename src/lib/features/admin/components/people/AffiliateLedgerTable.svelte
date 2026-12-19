@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { BookOpen } from 'lucide-svelte';
 	import DataTable from '$dtss/DataTable.svelte';
 	import EmptyState from '$dtss/EmptyState.svelte';
@@ -10,6 +12,8 @@
 		id: string;
 		revenueAt: Date | string | null;
 		sourceType: string | null;
+		invoiceId?: string | null;
+		timesheetId?: string | null;
 		grossAmount: string | number | null;
 		commissionAmount: string | number | null;
 		status: string;
@@ -33,7 +37,11 @@
 	];
 </script>
 
-{#snippet sourceCell(e: LedgerRow)}<code class="text-xs">{e.sourceType ?? '—'}</code>{/snippet}
+{#snippet sourceCell(e: LedgerRow)}
+	<code class="text-xs">{e.sourceType ?? '—'}</code>
+	{#if e.invoiceId}<RecordLink class="ml-1 text-xs" href={recordHref.invoice(e.invoiceId)}>Invoice</RecordLink>{/if}
+	{#if e.timesheetId}<RecordLink class="ml-1 text-xs" href={recordHref.timesheet(e.timesheetId)}>Timesheet</RecordLink>{/if}
+{/snippet}
 <!-- Debits (clawbacks, negative adjustments) read in the warning tone, with a sign. -->
 {#snippet commissionCell(e: LedgerRow)}
 	<span class={negative(e) ? 'font-semibold text-status-warning-fg' : 'font-semibold'}>{money(e.commissionAmount)}</span>

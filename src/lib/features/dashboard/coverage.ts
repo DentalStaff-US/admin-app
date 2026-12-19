@@ -18,6 +18,7 @@ export type CoverageRow = {
 	locationId: string;
 	locationName: string;
 	companyName: string;
+	clientId: string | null;
 	cells: CoverageCell[];
 	/** Cells with at least one unfilled shift. Drives the sort. */
 	openCells: number;
@@ -42,10 +43,10 @@ export const FILL_STATE_LABEL: Record<FillState, string> = {
 };
 
 export function buildCoverage(shifts: CoverageShift[], days: string[]): CoverageRow[] {
-	const byLocation = new Map<string, { name: string; company: string; shifts: CoverageShift[] }>();
+	const byLocation = new Map<string, { name: string; company: string; clientId: string | null; shifts: CoverageShift[] }>();
 	for (const s of shifts) {
 		if (!COUNTED.has(s.status) || !days.includes(s.date)) continue;
-		const entry = byLocation.get(s.locationId) ?? { name: s.locationName, company: s.companyName, shifts: [] };
+		const entry = byLocation.get(s.locationId) ?? { name: s.locationName, company: s.companyName, clientId: s.clientId ?? null, shifts: [] };
 		entry.shifts.push(s);
 		byLocation.set(s.locationId, entry);
 	}
@@ -63,6 +64,7 @@ export function buildCoverage(shifts: CoverageShift[], days: string[]): Coverage
 			locationId,
 			locationName: entry.name,
 			companyName: entry.company,
+			clientId: entry.clientId,
 			cells,
 			openCells: cells.filter((c) => c.state === 'open' || c.state === 'partial').length,
 			openShifts: cells.reduce((n, c) => n + (c.total - c.filled), 0)

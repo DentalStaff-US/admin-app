@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { Check, X } from 'lucide-svelte';
 	import ConfirmDialog from '$dtss/ConfirmDialog.svelte';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -8,7 +10,9 @@
 	export type FlaggedReferral = {
 		id: string;
 		referredEmail: string | null;
+		referredUserId?: string | null;
 		affiliatePid?: number | string | null;
+		affiliateId?: string | null;
 		flaggedReason: string | null;
 	};
 
@@ -27,13 +31,15 @@
 	}
 
 	const columns = $derived<DataColumn<FlaggedReferral>[]>([
-		{ id: 'referred', header: 'Referred', value: (r) => r.referredEmail ?? '—' },
-		...(showAffiliate ? [{ id: 'affiliate', header: 'Affiliate', value: (r: FlaggedReferral) => `#${r.affiliatePid ?? '—'}` }] : []),
+		{ id: 'referred', header: 'Referred', cell: referredCell },
+		...(showAffiliate ? [{ id: 'affiliate', header: 'Affiliate', cell: affiliateCell }] : []),
 		{ id: 'reason', header: 'Why it was flagged', cell: reasonCell },
 		...(canResolve ? [{ id: 'actions', header: 'Actions', srOnlyHeader: true, cell: actionsCell, class: 'text-right' }] : [])
 	]);
 </script>
 
+{#snippet referredCell(r: FlaggedReferral)}<RecordLink href={recordHref.user({ isAdmin: true }, r.referredUserId)}>{r.referredEmail ?? '—'}</RecordLink>{/snippet}
+{#snippet affiliateCell(r: FlaggedReferral)}<RecordLink href={recordHref.affiliate({ isAdmin: true }, r.affiliateId)}>#{r.affiliatePid ?? '—'}</RecordLink>{/snippet}
 {#snippet reasonCell(r: FlaggedReferral)}<span class="text-status-warning-fg">{r.flaggedReason ?? '—'}</span>{/snippet}
 {#snippet actionsCell(r: FlaggedReferral)}
 	<div class="flex gap-2 md:justify-end">

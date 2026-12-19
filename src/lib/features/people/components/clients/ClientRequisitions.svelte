@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { formatInTimeZone } from 'date-fns-tz';
 	import { Briefcase, CalendarDays, ClipboardList, Clock, LayoutList, Plus } from 'lucide-svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -16,6 +18,7 @@
 	type Req = {
 		id: number;
 		disciplineName: string | null;
+		locationId?: string | null;
 		locationName: string | null;
 		status: string;
 		permanentPosition: boolean | null;
@@ -27,24 +30,29 @@
 		requisitions,
 		recurrenceDays,
 		isAdmin,
-		onNew
-	}: { requisitions: Req[]; recurrenceDays: any[]; isAdmin: boolean; onNew?: () => void } = $props();
+		onNew,
+		clientId = null
+	}: { requisitions: Req[]; recurrenceDays: any[]; isAdmin: boolean; onNew?: () => void; clientId?: string | null } = $props();
 
 	let view = $state<'table' | 'calendar'>('table');
 	let selected = $state<CalendarEvent | null>(null);
 	let eventOpen = $state(false);
 
-	const columns: DataColumn<Req>[] = [
+	const columns = $derived<DataColumn<Req>[]>([
 		{ id: 'position', header: 'Position', cell: positionCell },
+		{ id: 'location', header: 'Location', cell: locationCell },
 		{ id: 'type', header: 'Type', cell: typeCell },
 		{ id: 'status', header: 'Status', cell: statusCell },
 		{ id: 'rate', header: 'Rate', value: (r) => `$${(r.hourlyRate ?? 0).toFixed(2)}`, numeric: true }
-	];
+	]);
 </script>
 
 {#snippet positionCell(r: Req)}
 	<span class="block">{r.disciplineName ?? 'Position'} <span class="font-normal text-muted-foreground">· Req #{r.id}</span></span>
-	<span class="block text-caption font-normal text-muted-foreground">{r.locationName || 'No location'}</span>
+{/snippet}
+
+{#snippet locationCell(r: Req)}
+	<RecordLink href={recordHref.location({ isAdmin }, { clientId, locationId: r.locationId })}>{r.locationName || 'No location'}</RecordLink>
 {/snippet}
 
 {#snippet typeCell(r: Req)}
