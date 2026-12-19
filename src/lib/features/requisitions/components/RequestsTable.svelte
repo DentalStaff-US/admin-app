@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { goto } from '$app/navigation';
 	import { ClipboardList, Search } from 'lucide-svelte';
 	import { formatInTimeZone } from 'date-fns-tz';
@@ -137,7 +139,8 @@
 
 	const columns = $derived<DataColumn<ListRow>[]>([
 		{ id: 'request', header: 'Requisition', cell: requestCell, sortable: true },
-		{ id: 'location', header: 'Location', value: (r) => r.locationName, sortable: true },
+		...(isAdmin ? [{ id: 'practice', header: 'Practice', cell: practiceCell }] : []),
+		{ id: 'location', header: 'Location', cell: locationCell, sortable: true },
 		{ id: 'dates', header: 'Dates', value: dates, sortable: true, class: 'whitespace-nowrap' },
 		{ id: 'rate', header: 'Rate', value: rate, numeric: true, sortable: true },
 		{ id: 'status', header: 'Status', cell: statusCell, sortable: true },
@@ -152,9 +155,17 @@
 			<RequisitionTypePill permanent={row.permanentPosition} />
 		</span>
 		<span class="text-xs font-normal text-muted-foreground">
-			{[`#${row.id}`, row.title && row.title !== row.disciplineName ? row.disciplineName : null, isAdmin ? row.companyName : null].filter(Boolean).join(' · ')}
+			{[`#${row.id}`, row.title && row.title !== row.disciplineName ? row.disciplineName : null].filter(Boolean).join(' · ')}
 		</span>
 	</span>
+{/snippet}
+
+{#snippet practiceCell(row: ListRow)}
+	<RecordLink href={recordHref.practice({ isAdmin }, row.clientId)}>{row.companyName || '—'}</RecordLink>
+{/snippet}
+
+{#snippet locationCell(row: ListRow)}
+	<RecordLink href={recordHref.location({ isAdmin }, { clientId: row.clientId, locationId: row.locationId })}>{row.locationName || '—'}</RecordLink>
 {/snippet}
 
 {#snippet statusCell(row: ListRow)}
