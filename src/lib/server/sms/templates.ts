@@ -67,7 +67,7 @@ export const SMS_TEMPLATES = {
 		scheduledDate: string;
 		timeRange: string;
 	}) => ({
-		textMessage: `${vars.candidateName}, your DTSS shift at ${vars.company} on ${vars.scheduledDate}, ${vars.timeRange}, was cancelled by the practice. It's been removed from your calendar.`
+		textMessage: `${vars.candidateName}, your DTSS shift at ${vars.company} on ${vars.scheduledDate}, ${vars.timeRange}, was cancelled by the practice. It's marked cancelled on your calendar.`
 	}),
 	requisitionCancelledNotification: (vars: {
 		requisitionNumber: number;

@@ -1147,8 +1147,8 @@ export const actions = {
 					type: 'success',
 					message:
 						cancelledWorkdays > 0
-							? `Candidate blacklisted. ${cancelledWorkdays} future shift(s) cancelled.`
-							: 'Candidate blacklisted.'
+							? `Professional blacklisted. ${cancelledWorkdays} upcoming shift${cancelledWorkdays === 1 ? ' was' : 's were'} released and reopened for other professionals.`
+							: 'Professional blacklisted.'
 				},
 				event
 			);
