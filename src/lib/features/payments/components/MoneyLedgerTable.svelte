@@ -46,7 +46,7 @@
 		{ id: 'when', header: 'When', value: (r) => when(r.occurredAt), class: 'whitespace-nowrap tabular-nums' },
 		{ id: 'kind', header: 'Event', cell: kindCell, class: 'whitespace-nowrap' },
 		{ id: 'amount', header: 'Amount', cell: amountCell, numeric: true },
-		{ id: 'invoice', header: 'Invoice', cell: invoiceCell },
+		{ id: 'reference', header: 'Reference', cell: invoiceCell },
 		{ id: 'practice', header: 'Practice', cell: practiceCell },
 		{ id: 'source', header: 'Source', cell: sourceCell }
 	];
@@ -65,7 +65,7 @@
 {/snippet}
 {#snippet invoiceCell(r: LedgerItem)}
 	{#if r.invoiceId}<RecordLink href={recordHref.invoice(r.invoiceId)}>{r.invoiceNumber ?? 'Invoice'}</RecordLink>
-	{:else if r.stripeObjectId?.startsWith('po_')}<RecordLink href={`/payments/payouts/${r.stripeObjectId}`}>Payout</RecordLink>
+	{:else if r.stripeObjectId?.startsWith('po_')}<RecordLink href={`/payments/payouts/${r.stripeObjectId}`}>Payout …{r.stripeObjectId.slice(-6)}</RecordLink>
 	{:else if r.stripeObjectId}<code class="text-xs text-muted-foreground">{r.stripeObjectId}</code>{:else}—{/if}
 {/snippet}
 {#snippet practiceCell(r: LedgerItem)}
