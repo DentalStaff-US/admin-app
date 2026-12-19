@@ -59,11 +59,17 @@ export function api<S extends Surface>(event: RequestEvent, surface: S): ApiClie
 /**
  * This app calling platform-api as itself (the system surface): cron job
  * shells, the billing nudge after an approval, the outbox consumer. No user.
+ * Job shells pass a `timeoutMs` that fits the job: the default (10 s) is for
+ * request-time calls, and a backfill or sync runs for minutes.
  */
-export function serviceApi(requestId?: string | null): ApiClient<'system'> {
+export function serviceApi(requestId?: string | null, opts: { timeoutMs?: number } = {}): ApiClient<'system'> {
 	const baseUrl = env.PLATFORM_API_URL;
 	if (!baseUrl) throw new Error('PLATFORM_API_URL is not set');
-	return createApiClient('system', { userId: null, asService: true, requestId: requestId ?? null }, { baseUrl, signingKey: signingKey() });
+	return createApiClient(
+		'system',
+		{ userId: null, asService: true, requestId: requestId ?? null },
+		{ baseUrl, signingKey: signingKey(), ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) }
+	);
 }
 
 /**

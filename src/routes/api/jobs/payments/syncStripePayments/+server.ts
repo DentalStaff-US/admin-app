@@ -10,7 +10,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!verified.ok) return new Response(`Unauthorized: ${verified.reason}`, { status: 401 });
 	const requestId = request.headers.get('x-request-id');
 	try {
-		const run = unwrap(await serviceApi(requestId).POST('/payments/jobs/sync'));
+		const run = unwrap(await serviceApi(requestId, { timeoutMs: 5 * 60_000 }).POST('/payments/jobs/sync'));
 		logger.event('cron_syncStripePayments_completed', { ...run, failures: run.failures.length });
 		return json({ success: true, ...run });
 	} catch (error) {

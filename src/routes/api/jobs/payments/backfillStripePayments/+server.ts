@@ -10,7 +10,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!verified.ok) return new Response(`Unauthorized: ${verified.reason}`, { status: 401 });
 	const requestId = request.headers.get('x-request-id');
 	try {
-		const run = unwrap(await serviceApi(requestId).POST('/payments/jobs/backfill', { params: { query: { budgetSeconds: 480 } } }));
+		const run = unwrap(await serviceApi(requestId, { timeoutMs: 9 * 60_000 }).POST('/payments/jobs/backfill', { params: { query: { budgetSeconds: 480 } } }));
 		logger.event('cron_backfillStripePayments_completed', { ...run, failures: run.failures.length });
 		return json({ success: true, ...run });
 	} catch (error) {
