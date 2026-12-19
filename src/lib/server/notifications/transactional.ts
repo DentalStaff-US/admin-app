@@ -1049,16 +1049,34 @@ export async function notifyWorkdayDeleted(args: {
 		const clientId = await getClientIdByCompanyId(requisition.companyId);
 		const company = await getClientCompanyByClientId(clientId);
 		const location = await getLocationByIdForCompany(requisition.locationId, requisition.companyId);
+		// A cancellation can be for tomorrow, so text as well as email.
+		const [phoneRow] = await db
+			.select({ cellPhone: candidateProfileTable.cellPhone })
+			.from(candidateProfileTable)
+			.where(eq(candidateProfileTable.id, args.candidateId))
+			.limit(1);
 
 		const tz = requisition.referenceTimezone;
+		const companyName = (company?.companyName as string) ?? '';
+		const date = fmtDate(args.recurrenceDay.date);
+		const workdayStart = fmtTime(args.recurrenceDay.dayStart, tz);
+		const workdayEnd = fmtTime(args.recurrenceDay.dayEnd, tz);
 		await dispatch('workdayDeleted', [
 			safeEmail('workdayDeleted', candidateUser.email, () =>
 				emailService.sendWorkdayCancelledEmail(candidateUser.email, {
-					companyName: (company?.companyName as string) ?? '',
+					companyName,
 					location: location?.completeAddress ?? 'Not Specified',
-					date: fmtDate(args.recurrenceDay.date),
-					workdayStart: fmtTime(args.recurrenceDay.dayStart, tz),
-					workdayEnd: fmtTime(args.recurrenceDay.dayEnd, tz)
+					date,
+					workdayStart,
+					workdayEnd
+				})
+			),
+			safeSms('workdayDeleted', phoneRow?.cellPhone, (phone) =>
+				sms.sendTemplated(phone, 'workdayCancelledNotification', {
+					candidateName: candidateUser.firstName ?? 'Hi',
+					company: companyName || 'the practice',
+					scheduledDate: date,
+					timeRange: `${workdayStart} to ${workdayEnd}`
 				})
 			)
 		]);
