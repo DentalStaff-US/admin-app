@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { UserPlus } from 'lucide-svelte';
 	import ConfirmDialog from '$dtss/ConfirmDialog.svelte';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -56,7 +58,7 @@
 {/snippet}
 
 {#snippet referredCell(r: ReferralRow)}
-	<span class="block font-semibold">{r.referredName ?? '—'}</span>
+	<span class="block font-semibold"><RecordLink href={recordHref.user({ isAdmin: true }, r.referredUserId)}>{r.referredName ?? '—'}</RecordLink></span>
 	<span class="block text-xs text-muted-foreground">{r.referredEmail}</span>
 {/snippet}
 {#snippet sourceCell(r: ReferralRow)}<code class="text-xs">{r.attributionSource ?? '—'}</code>{/snippet}

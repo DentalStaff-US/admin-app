@@ -26,4 +26,11 @@ describe('recordHref', () => {
 		expect(recordHref.invoice('inv-1', false)).toBeNull();
 		expect(recordHref.invoice('inv-1')).toBe('/invoices/inv-1');
 	});
+
+	it('maps audit entities whose id is the page id', () => {
+		expect(recordHref.entity(admin, 'INVOICES', 'inv-1')).toBe('/invoices/inv-1');
+		expect(recordHref.entity(admin, 'USERS', 'u-1')).toBe('/admin/menu/users/u-1');
+		expect(recordHref.entity(practice, 'USERS', 'u-1')).toBeNull();
+		expect(recordHref.entity(admin, 'RECURRENCE_DAYS', 'rd-1')).toBeNull();
+	});
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { goto } from '$app/navigation';
 	import { page as pageState } from '$app/state';
 	import { format } from 'date-fns';
@@ -62,7 +64,7 @@
 
 {#snippet between(r: ConversationLogRow)}
 	{#each r.participants as p (p.userId)}
-		<span class="block font-semibold">{p.name} <span class="font-normal text-muted-foreground">({roleLabel(p.role)})</span></span>
+		<span class="block font-semibold"><RecordLink href={recordHref.user({ isAdmin: true }, p.userId)}>{p.name}</RecordLink> <span class="font-normal text-muted-foreground">({roleLabel(p.role)})</span></span>
 	{/each}
 {/snippet}
 

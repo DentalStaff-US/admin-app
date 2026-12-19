@@ -4,6 +4,8 @@
 	import DataTable from '$dtss/DataTable.svelte';
 	import EmptyState from '$dtss/EmptyState.svelte';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import type { DataColumn } from '$dtss/tableState';
 
 	type Row = {
@@ -15,28 +17,31 @@
 			status: string;
 		};
 		user: { firstName?: string | null; lastName?: string | null };
+		candidateProfile?: { id: string } | null;
 	};
 
-	let { timesheets }: { timesheets: Row[] } = $props();
+	let { timesheets, isAdmin = false }: { timesheets: Row[]; isAdmin?: boolean } = $props();
+	const proHref = (r: Row) => recordHref.professional({ isAdmin }, r.candidateProfile?.id);
 
 	const name = (r: Row) => `${r.user.firstName ?? ''} ${r.user.lastName ?? ''}`.trim() || 'Professional';
 	const week = (r: Row) => format(parse(r.timeSheet.weekBeginDate, 'yyyy-MM-dd', new Date()), 'MMM d, yyyy');
 
-	const columns: DataColumn<Row>[] = [
+	const columns = $derived<DataColumn<Row>[]>([
 		{ id: 'week', header: 'Week of', value: week },
-		{ id: 'professional', header: 'Professional', value: name },
+		{ id: 'professional', header: 'Professional', cell: professionalCell },
 		{ id: 'worked', header: 'Hours worked', value: (r) => r.timeSheet.totalHoursWorked ?? '—', numeric: true },
 		{ id: 'billed', header: 'Hours billed', value: (r) => r.timeSheet.totalHoursBilled ?? '—', numeric: true },
 		{ id: 'status', header: 'Status', cell: status }
-	];
+	]);
 </script>
 
+{#snippet professionalCell(r: Row)}<RecordLink href={proHref(r)}>{name(r)}</RecordLink>{/snippet}
 {#snippet status(r: Row)}<StatusBadge status={r.timeSheet.status} />{/snippet}
 {#snippet mobile(r: Row)}
 	<div class="flex items-start justify-between gap-3">
 		<div>
 			<p class="font-semibold">Week of {week(r)}</p>
-			<p class="text-sm text-muted-foreground">{name(r)} · <span class="tabular-nums">{r.timeSheet.totalHoursWorked ?? '—'} h</span></p>
+			<p class="text-sm text-muted-foreground"><RecordLink raised href={proHref(r)}>{name(r)}</RecordLink> · <span class="tabular-nums">{r.timeSheet.totalHoursWorked ?? '—'} h</span></p>
 		</div>
 		<StatusBadge status={r.timeSheet.status} />
 	</div>

@@ -2143,6 +2143,8 @@ export const getRecurrenceDayDetails = async (
 					title: requisitionTable.title,
 					companyId: requisitionTable.companyId,
 					companyName: clientCompanyTable.companyName,
+					// client_profiles.id, for the admin practice/location links.
+					clientId: clientCompanyTable.clientId,
 					locationId: requisitionTable.locationId,
 					locationName: companyOfficeLocationTable.name,
 					disciplineId: requisitionTable.disciplineId,

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { Loader2, Lock, RotateCcw, Send } from 'lucide-svelte';
 	import { format } from 'date-fns';
 	import { superForm } from 'sveltekit-superforms/client';
@@ -151,7 +153,7 @@
 				<div class="flex items-center gap-3 px-5 py-4 sm:px-6">
 					{@render avatar(reporter, 'size-12')}
 					<div class="min-w-0">
-						<p class="font-semibold">{fullName(reporter)}</p>
+						<p class="font-semibold"><RecordLink href={recordHref.user({ isAdmin }, reporter?.id)}>{fullName(reporter)}</RecordLink></p>
 						{#if reporter?.email}<p class="truncate text-sm text-muted-foreground">{reporter.email}</p>{/if}
 						<p class="text-xs text-muted-foreground">{supportRoleLabel(reporter?.role)}</p>
 					</div>
@@ -163,7 +165,7 @@
 					<div class="flex justify-between gap-4 px-5 py-3 sm:px-6"><dt class="text-muted-foreground">Opened</dt><dd class="text-right font-semibold">{exact(t.createdAt)}</dd></div>
 					<div class="flex justify-between gap-4 px-5 py-3 sm:px-6"><dt class="text-muted-foreground">Replies</dt><dd class="font-semibold tabular-nums">{thread.length}</dd></div>
 					{#if closed && ticket.details.closedBy}
-						<div class="flex justify-between gap-4 px-5 py-3 sm:px-6"><dt class="text-muted-foreground">Closed by</dt><dd class="text-right font-semibold">{fullName(ticket.details.closedBy)}</dd></div>
+						<div class="flex justify-between gap-4 px-5 py-3 sm:px-6"><dt class="text-muted-foreground">Closed by</dt><dd class="text-right font-semibold"><RecordLink href={recordHref.user({ isAdmin }, ticket.details.closedBy?.id)}>{fullName(ticket.details.closedBy)}</RecordLink></dd></div>
 						<div class="flex justify-between gap-4 px-5 py-3 sm:px-6"><dt class="text-muted-foreground">Closed</dt><dd class="text-right font-semibold">{exact(t.updatedAt)}</dd></div>
 					{/if}
 				</dl>

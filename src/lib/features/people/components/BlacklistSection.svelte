@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { enhance } from '$app/forms';
 	import { format } from 'date-fns';
 	import { Ban, Search, UserX, X } from 'lucide-svelte';
@@ -80,7 +82,7 @@
 			<div class="flex min-w-0 items-center gap-3">
 				<PersonAvatar {name} src={searchResult.avatarUrl} initials={initialsOf(searchResult.firstName, searchResult.lastName)} audience="pro" />
 				<div class="min-w-0">
-					<p class="truncate text-sm font-semibold">{name}</p>
+					<p class="truncate text-sm font-semibold"><RecordLink href={recordHref.professional({ isAdmin: true }, searchResult.candidateId)}>{name}</RecordLink></p>
 					<p class="truncate text-sm text-muted-foreground">{searchResult.email}</p>
 				</div>
 			</div>
@@ -111,7 +113,7 @@
 					<div class="flex min-w-0 items-center gap-3">
 						<PersonAvatar {name} src={person.avatarUrl} initials={initialsOf(person.firstName, person.lastName)} audience="pro" />
 						<div class="min-w-0">
-							<p class="truncate text-sm font-semibold">{name}</p>
+							<p class="truncate text-sm font-semibold"><RecordLink href={recordHref.professional({ isAdmin: true }, person.candidateId)}>{name}</RecordLink></p>
 							<p class="truncate text-sm text-muted-foreground">
 								{person.email} · since {format(new Date(person.createdAt), 'PP')}
 							</p>

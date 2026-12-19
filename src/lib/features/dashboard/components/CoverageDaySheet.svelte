@@ -1,6 +1,8 @@
 <script lang="ts">
 	// That day's shifts at one location (10 §3.2). Admins assign an open shift
 	// right here, through the workday page's own assign dialog and action.
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import * as Sheet from '$lib/components/ui/sheet';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -48,7 +50,7 @@
 				{#each cell.shifts as s (s.id)}
 					<li class="flex items-start justify-between gap-3 px-6 py-4">
 						<div class="min-w-0">
-							<p class="font-semibold">{s.disciplineName}</p>
+							<p class="font-semibold"><RecordLink href={recordHref.workday(s.requisitionId, s.id)}>{s.disciplineName}</RecordLink></p>
 							<p class="text-sm tabular-nums text-muted-foreground">{formatTimeRange(s.dayStart, s.dayEnd, s.timezone)}</p>
 							<p class="mt-1 text-sm">
 								{#if s.professionalName}{s.professionalName}{:else}<span class="text-muted-foreground">Nobody booked yet</span>{/if}

@@ -4,6 +4,8 @@
   The route's +page.svelte renders this with its page data unchanged.
 -->
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
 	/* eslint-disable @typescript-eslint/no-explicit-any */
 	import { enhance } from '$app/forms';
@@ -221,7 +223,7 @@
 						</Avatar.Fallback>
 					</Avatar.Root>
 					<div class="min-w-0">
-						<p class={cn('text-h3', showAssignmentHistory && 'line-through')}>{proName}</p>
+						<p class={cn('text-h3', showAssignmentHistory && 'line-through')}><RecordLink href={recordHref.professional({ isAdmin }, candidate.id)}>{proName}</RecordLink></p>
 						{#if showAssignmentHistory}<p class="text-sm text-muted-foreground">Assignment cancelled</p>{/if}
 					</div>
 				</div>
@@ -264,11 +266,11 @@
 			<dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
 				<div>
 					<dt class="text-muted-foreground">Practice</dt>
-					<dd class="font-medium">{req?.companyName ?? '—'}</dd>
+					<dd class="font-medium"><RecordLink href={recordHref.practice({ isAdmin }, req?.clientId)}>{req?.companyName ?? '—'}</RecordLink></dd>
 				</div>
 				<div>
 					<dt class="text-muted-foreground">Location</dt>
-					<dd class="font-medium">{req?.locationName ?? '—'}</dd>
+					<dd class="font-medium"><RecordLink href={recordHref.location({ isAdmin }, { clientId: req?.clientId, locationId: req?.locationId })}>{req?.locationName ?? '—'}</RecordLink></dd>
 				</div>
 				<div>
 					<dt class="text-muted-foreground">Discipline</dt>

@@ -35,5 +35,20 @@ export const recordHref = {
 	/** CLIENT_STAFF can't open /invoices: pass canOpen = false for them. */
 	invoice: (invoiceId: Id, canOpen = true) => (canOpen && has(invoiceId) ? `/invoices/${invoiceId}` : null),
 	user: (v: Viewer, userId: Id) => (v.isAdmin && has(userId) ? `/admin/menu/users/${userId}` : null),
-	affiliate: (v: Viewer, affiliateId: Id) => (v.isAdmin && has(affiliateId) ? `/admin/menu/affiliates/${affiliateId}` : null)
+	affiliate: (v: Viewer, affiliateId: Id) => (v.isAdmin && has(affiliateId) ? `/admin/menu/affiliates/${affiliateId}` : null),
+	/** An action_history row's subject, for the entity types whose id is the page id. */
+	entity: (v: Viewer, entityType: string | null | undefined, entityId: Id) => {
+		switch (entityType) {
+			case 'REQUISITIONS':
+				return recordHref.requisition(entityId);
+			case 'TIMESHEETS':
+				return recordHref.timesheet(entityId);
+			case 'INVOICES':
+				return recordHref.invoice(entityId);
+			case 'USERS':
+				return recordHref.user(v, entityId);
+			default:
+				return null;
+		}
+	}
 };

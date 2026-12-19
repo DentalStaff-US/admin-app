@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { format } from 'date-fns';
 	import { CalendarClock } from 'lucide-svelte';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -22,11 +24,15 @@
 
 	const columns: DataColumn<Shift>[] = [
 		{ id: 'date', header: 'Date', value: (s) => format(new Date(s.recurrenceDay.dayStart), 'EEE, PP'), class: 'whitespace-nowrap tabular-nums' },
-		{ id: 'position', header: 'Position', value: (s) => s.requisition.title || `Req #${s.requisition.id}` },
+		{ id: 'position', header: 'Position', cell: positionCell },
 		{ id: 'practice', header: 'Practice', cell: practiceCell },
 		{ id: 'hours', header: 'Timesheet hours', value: (s) => s.timesheet?.totalHoursWorked ?? '—', numeric: true }
 	];
 </script>
+
+{#snippet positionCell(s: Shift)}
+	<RecordLink href={recordHref.requisition(s.requisition.id)}>{s.requisition.title || `Req #${s.requisition.id}`}</RecordLink>
+{/snippet}
 
 {#snippet practiceCell(s: Shift)}
 	<p>{s.requisition.companyName ?? '—'}</p>
