@@ -11,7 +11,7 @@ describe('workdayCancelledNotification', () => {
 
 	it('says which shift the practice cancelled and that it left their calendar', () => {
 		expect(textMessage).toBe(
-			"Jane, your DTSS shift at Bright Smiles on Dec 19, 2026, 8:00 AM to 5:00 PM, was cancelled by the practice. It's been removed from your calendar."
+			"Jane, your DTSS shift at Bright Smiles on Dec 19, 2026, 8:00 AM to 5:00 PM, was cancelled by the practice. It's marked cancelled on your calendar."
 		);
 	});
 
