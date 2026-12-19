@@ -183,6 +183,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What needs attention in the money flow
+         * @description Stripe events that failed or were never processed, invoice requests and follow-ups that are retrying or gave up, failed payments on open invoices (last 30 days), open disputes, and invoices whose status disagrees with Stripe.
+         */
+        get: operations["admin.payments.health.read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payments/invoices": {
         parameters: {
             query?: never;
@@ -323,6 +343,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every money event, newest first
+         * @description The append-only money ledger: one row per money state change, signed (money in positive), with its invoice and practice.
+         */
+        get: operations["admin.payments.ledger.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stripe payouts to the bank, newest first
+         * @description Each payout from the Stripe balance to the bank account, with how many of our payments it carried and their net total.
+         */
+        get: operations["admin.payments.payouts.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/payouts/{payoutId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One Stripe payout and the payments it contained
+         * @description The payout, and each invoice payment that went out in it, with its practice, fee and net.
+         */
+        get: operations["admin.payments.payouts.read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Money totals for a date range
+         * @description Billed (invoices created, excluding void), collected (card, bank and paper payments), refunded, Stripe fees and net for the range, from the money ledger; plus what is outstanding and overdue now, funds still in Stripe, and a per-day series. Days are America/New_York.
+         */
+        get: operations["admin.payments.summary.read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -393,6 +493,29 @@ export interface components {
             }[];
             stripeReachable: boolean;
         };
+        LedgerItem: {
+            actorUserId: string | null;
+            /** @description Signed: money in positive, money out negative. */
+            amountCents: number;
+            clientId: string | null;
+            id: string;
+            invoiceId: string | null;
+            invoiceNumber: string | null;
+            /** @enum {string} */
+            kind: "INVOICE_CREATED" | "INVOICE_FINALIZED" | "INVOICE_VOIDED" | "PAYMENT_PROCESSING" | "PAYMENT_SUCCEEDED" | "PAYMENT_FAILED" | "REFUND" | "DISPUTE_OPENED" | "DISPUTE_CLOSED" | "PAPER_PAYMENT" | "PAPER_REVERSAL" | "PAYOUT_PAID" | "PAYOUT_FAILED" | "AFFILIATE_TRANSFER";
+            metadata: {
+                [key: string]: unknown;
+            };
+            occurredAt: string;
+            practiceName: string | null;
+            source: string;
+            stripeObjectId: string | null;
+        };
+        LedgerPage: {
+            items: components["schemas"]["LedgerItem"][];
+            /** @description Pass as `cursor` for the next page; null when there is no more. */
+            nextCursor: string | null;
+        };
         Me: {
             /** @description Set when an admin is acting as this user */
             actingFor: {
@@ -413,6 +536,62 @@ export interface components {
             /** @example CLIENT_MANAGER */
             staffRole: string | null;
             userId: string;
+        };
+        MoneyHealth: {
+            counts: {
+                disputeOpen: number;
+                followUpDead: number;
+                followUpRetrying: number;
+                invoiceRequestDead: number;
+                invoiceRequestRetrying: number;
+                outOfSync: number;
+                paymentFailed: number;
+                webhookFailed: number;
+                webhookStuck: number;
+            };
+            issueCount: number;
+            issues: {
+                at: string | null;
+                clientId: string | null;
+                detail: string | null;
+                invoiceId: string | null;
+                invoiceNumber: string | null;
+                /** @enum {string} */
+                kind: "WEBHOOK_FAILED" | "WEBHOOK_STUCK" | "INVOICE_REQUEST_RETRYING" | "INVOICE_REQUEST_DEAD" | "FOLLOW_UP_RETRYING" | "FOLLOW_UP_DEAD" | "PAYMENT_FAILED" | "DISPUTE_OPEN" | "OUT_OF_SYNC";
+                title: string;
+            }[];
+            lastSyncAt: string | null;
+            lastWebhookAt: string | null;
+        };
+        MoneySummary: {
+            affiliateTransfersCents: number;
+            billedCents: number;
+            collectedCents: number;
+            daily: {
+                billedCents: number;
+                collectedCents: number;
+                date: string;
+            }[];
+            feesCents: number;
+            funds: {
+                availableCents: number;
+                inTransitCents: number;
+                pendingCents: number;
+            };
+            invoicesCreated: number;
+            ledgerSince: string | null;
+            netCents: number;
+            openInvoices: number;
+            outstandingCents: number;
+            overdueCents: number;
+            overdueInvoices: number;
+            paidOutCents: number;
+            paymentsCount: number;
+            range: {
+                from: string;
+                to: string;
+            };
+            refundedCents: number;
         };
         OneOffInvoiceRequest: {
             clientId: string;
@@ -542,6 +721,37 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "anonymous";
+        };
+        StripePayout: {
+            amountCents: number;
+            arrivalDate: string | null;
+            createdAt: string;
+            failureMessage: string | null;
+            id: string;
+            method: string | null;
+            paymentCount: number;
+            paymentsNetCents: number;
+            status: string;
+        };
+        StripePayoutDetail: {
+            payments: {
+                amountCents: number;
+                clientId: string | null;
+                feeCents: number | null;
+                id: string;
+                invoiceId: string;
+                invoiceNumber: string | null;
+                netCents: number | null;
+                paymentMethodType: string | null;
+                practiceName: string | null;
+                succeededAt: string | null;
+            }[];
+            payout: components["schemas"]["StripePayout"];
+        };
+        StripePayoutPage: {
+            items: components["schemas"]["StripePayout"][];
+            /** @description Pass as `cursor` for the next page; null when there is no more. */
+            nextCursor: string | null;
         };
         UserOverrideChange: {
             /**
@@ -1236,6 +1446,62 @@ export interface operations {
             };
         };
     };
+    "admin.payments.health.read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyHealth"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "admin.payments.invoices.create": {
         parameters: {
             query?: never;
@@ -1876,6 +2142,300 @@ export interface operations {
             };
             /** @description A dependency is unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "admin.payments.ledger.list": {
+        parameters: {
+            query?: {
+                /** @description Only this practice (client_profiles.id). */
+                clientId?: string;
+                /** @description From the previous page’s `nextCursor`. */
+                cursor?: string;
+                from?: string;
+                /** @description Comma-separated ledger kinds. */
+                kind?: string;
+                /** @description Page size, 1–100. */
+                limit?: number;
+                /** @description Comma-separated sources. */
+                source?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ledger page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerPage"];
+                };
+            };
+            /** @description The request failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "admin.payments.payouts.list": {
+        parameters: {
+            query?: {
+                /** @description From the previous page’s `nextCursor`. */
+                cursor?: string;
+                /** @description Page size, 1–100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payouts page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StripePayoutPage"];
+                };
+            };
+            /** @description The request failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "admin.payments.payouts.read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StripePayoutDetail"];
+                };
+            };
+            /** @description The request failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "admin.payments.summary.read": {
+        parameters: {
+            query?: {
+                /** @description First ET day, inclusive. Default: 29 days before `to`. */
+                from?: string;
+                /** @description Last ET day, inclusive. Default: today (America/New_York). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Totals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneySummary"];
+                };
+            };
+            /** @description The request failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authenticated, but not allowed to do this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

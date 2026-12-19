@@ -39,6 +39,8 @@
 	import PermPipelinePanel from './PermPipelinePanel.svelte';
 	import PipelineBar from './PipelineBar.svelte';
 	import ReceivablesAgeing from './ReceivablesAgeing.svelte';
+	import MoneyFlowCard from '$features/payments/components/MoneyFlowCard.svelte';
+	import type { MoneyHealth, MoneySummary } from '$features/payments/money';
 	import SectionSkeleton from './SectionSkeleton.svelte';
 	import ShiftStatusChart from './ShiftStatusChart.svelte';
 	import TimesheetStagesCard from './TimesheetStagesCard.svelte';
@@ -62,6 +64,8 @@
 		trends: MaybePromise<Metric<AdminTrends>>;
 		agreements: MaybePromise<Metric<AgreementStatus>>;
 		timesheets: MaybePromise<Metric<TimesheetStageCount[]>>;
+		/** Null when the viewer can't see money. */
+		money?: MaybePromise<Metric<{ summary: MoneySummary; health: MoneyHealth }>> | null;
 		adminForm: SuperValidated<AdminRequisitionSchema> | null;
 		newProfessionalForm: SuperValidated<AdminNewUserSchema> | null;
 		newClientForm: SuperValidated<AdminNewUserSchema> | null;
@@ -208,6 +212,14 @@
 			<ReceivablesAgeing receivables={r} />
 		{/await}
 	</div>
+
+	{#if data.money}
+		{#await data.money}
+			<SectionSkeleton label="money" rows={4} />
+		{:then m}
+			{#if m.ok}<MoneyFlowCard summary={m.value.summary} health={m.value.health} />{:else}<FailedLine what="the money summary" />{/if}
+		{/await}
+	{/if}
 
 	<div class="grid gap-6 lg:grid-cols-3">
 		<div class="min-w-0 lg:col-span-2"><ComplianceSection data={data.compliance} {now} /></div>

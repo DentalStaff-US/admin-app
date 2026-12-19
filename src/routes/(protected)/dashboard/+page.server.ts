@@ -17,7 +17,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!user) redirect(302, '/auth/sign-in');
 
 	if (can(user, 'dashboard.read')) {
-		return { user, dashboard: await loadAdminDashboard(event.url, user.role) };
+		return { user, dashboard: await loadAdminDashboard(event.url, user.role, event) };
 	}
 	if (user.role === USER_ROLES.CLIENT || user.role === USER_ROLES.CLIENT_STAFF) {
 		return { user, dashboard: await loadClientDashboard(user, event.url) };

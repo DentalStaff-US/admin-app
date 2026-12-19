@@ -10,6 +10,7 @@ import {
 	CalendarDays,
 	FileText,
 	Inbox,
+	Landmark,
 	LayoutGrid,
 	LifeBuoy,
 	MapPin,
@@ -66,6 +67,8 @@ const GROUPS: NavGroup[] = [
 				icon: Receipt,
 				show: (c) => isAdmin(c) || isOfficeAdmin(c)
 			},
+			// Money across the platform (totals, ledger, payouts, health) and Wages due.
+			{ href: '/payments', label: 'Payments', icon: Landmark, show: isAdmin },
 			{ href: '/inbox', label: 'Inbox', icon: Inbox, badge: 'inbox', show: anyone }
 		]
 	},
