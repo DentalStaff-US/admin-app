@@ -28,24 +28,30 @@
 	const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 	const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-	/** Long ranges read better by week. */
-	const buckets = $derived.by(() => {
+	type Bucket = { key: string; label: string; tick: string; billed: number; collected: number };
+	const monthName = (d: string, style: 'short' | 'long') =>
+		new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: style, ...(style === 'long' ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+	/** Days up to ~6 weeks, weeks up to ~4 months, months beyond. */
+	const grain = $derived(summary.daily.length <= 45 ? 'day' : summary.daily.length <= 120 ? 'week' : 'month');
+	const buckets = $derived.by((): Bucket[] => {
 		const days = summary.daily;
-		if (days.length <= 45) return days.map((d) => ({ key: d.date, label: shortDay(d.date), billed: d.billedCents, collected: d.collectedCents }));
-		const out: { key: string; label: string; billed: number; collected: number }[] = [];
-		for (let i = 0; i < days.length; i += 7) {
-			const chunk = days.slice(i, i + 7);
-			out.push({
-				key: chunk[0].date,
-				label: `Wk of ${shortDay(chunk[0].date)}`,
-				billed: chunk.reduce((n, d) => n + d.billedCents, 0),
-				collected: chunk.reduce((n, d) => n + d.collectedCents, 0)
-			});
-		}
-		return out;
+		if (grain === 'day') return days.map((d) => ({ key: d.date, label: shortDay(d.date), tick: shortDay(d.date), billed: d.billedCents, collected: d.collectedCents }));
+		const groups = new Map<string, Bucket>();
+		days.forEach((d, i) => {
+			const key = grain === 'week' ? days[i - (i % 7)].date : d.date.slice(0, 7);
+			const b =
+				groups.get(key) ??
+				(grain === 'week'
+					? { key, label: `Week of ${shortDay(key)}`, tick: shortDay(key), billed: 0, collected: 0 }
+					: { key, label: monthName(d.date, 'long'), tick: monthName(d.date, 'short'), billed: 0, collected: 0 });
+			b.billed += d.billedCents;
+			b.collected += d.collectedCents;
+			groups.set(key, b);
+		});
+		return [...groups.values()];
 	});
 	const columns = (key: 'billed' | 'collected', label: string): Column[] =>
-		buckets.map((b) => ({ key: b.key, label: b.label, segments: [{ key, label, value: b[key] / 100, fill: 'fill-primary', swatch: 'bg-primary' }] }));
+		buckets.map((b) => ({ key: b.key, label: b.label, tick: b.tick, segments: [{ key, label, value: b[key] / 100, fill: 'fill-primary', swatch: 'bg-primary' }] }));
 	const dollarsTile = (n: number) => usdTile(Math.round(n * 100));
 	const inStripe = $derived(summary.funds.pendingCents + summary.funds.availableCents + summary.funds.inTransitCents);
 </script>
@@ -95,19 +101,19 @@
 	</div>
 
 	<div class="grid gap-6 lg:grid-cols-3">
-		<Section title="Billed and collected" description={buckets.length > 45 ? 'By week' : 'By day'} class="min-w-0 lg:col-span-2">
+		<Section title="Billed and collected" description={grain === 'day' ? 'By day' : grain === 'week' ? 'By week' : 'By month'} class="min-w-0 lg:col-span-2">
 			<div class="space-y-5">
 				<div>
 					<p class="flex items-baseline justify-between gap-2 text-sm">
 						<span class="font-semibold">Collected</span><span class="font-extrabold tabular-nums">{usdTile(summary.collectedCents)}</span>
 					</p>
-					<ColumnChart columns={columns('collected', 'Collected')} label="Collected by day" format={dollarsTile} height={130} class="mt-1" />
+					<ColumnChart columns={columns('collected', 'Collected')} label="Collected by {grain}" format={dollarsTile} height={130} class="mt-1" />
 				</div>
 				<div>
 					<p class="flex items-baseline justify-between gap-2 text-sm">
 						<span class="font-semibold">Billed</span><span class="font-extrabold tabular-nums">{usdTile(summary.billedCents)}</span>
 					</p>
-					<ColumnChart columns={columns('billed', 'Billed')} label="Billed by day" format={dollarsTile} height={100} class="mt-1" />
+					<ColumnChart columns={columns('billed', 'Billed')} label="Billed by {grain}" format={dollarsTile} height={100} class="mt-1" />
 				</div>
 			</div>
 		</Section>
