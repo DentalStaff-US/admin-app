@@ -60,6 +60,15 @@ export const SMS_TEMPLATES = {
 	}) => ({
 		textMessage: `Hello ${vars.assignedCandidate}. A timesheet ${vars.requisitionNumber} has been created and must be filled out when you have completed the work day.`
 	}),
+	/** A practice or admin cancelled a shift the professional had claimed. No penalty talk: none exists. */
+	workdayCancelledNotification: (vars: {
+		candidateName: string;
+		company: string;
+		scheduledDate: string;
+		timeRange: string;
+	}) => ({
+		textMessage: `${vars.candidateName}, your DTSS shift at ${vars.company} on ${vars.scheduledDate}, ${vars.timeRange}, was cancelled by the practice. It's been removed from your calendar.`
+	}),
 	requisitionCancelledNotification: (vars: {
 		requisitionNumber: number;
 		associatedCandidate: string;
