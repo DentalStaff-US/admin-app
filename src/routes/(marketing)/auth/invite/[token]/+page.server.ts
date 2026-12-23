@@ -1,5 +1,5 @@
 // src/routes/auth/invite/[token]/+page.server.ts
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { fail, redirect } from '@sveltejs/kit';
 import db from '$lib/server/database/drizzle.js';
 import {
@@ -8,10 +8,32 @@ import {
 	userTable
 } from '$lib/server/database/schemas/auth';
 import { getClientCompanyById } from '$lib/server/database/queries/clients';
+import { clientCompanyTable, clientProfileTable, clientStaffProfileTable } from '$lib/server/database/schemas/client';
 import type { RequestEvent } from './$types';
 import { USER_ROLES } from '$lib/config/constants';
 import { logger } from '$lib/server/logger';
 import { isStaffRole } from '$lib/authz';
+
+/** The page renders `message` as HTML (for the sign-in link), so names go in escaped. */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const SIGN_IN = '<a href="/auth/sign-in" class="underline">sign in</a>';
+
+/** Whether this user already belongs to the company, as its owner or as staff. */
+async function belongsToCompany(userId: string, companyId: string): Promise<boolean> {
+	const [owner] = await db
+		.select({ id: clientCompanyTable.id })
+		.from(clientCompanyTable)
+		.innerJoin(clientProfileTable, eq(clientProfileTable.id, clientCompanyTable.clientId))
+		.where(and(eq(clientCompanyTable.id, companyId), eq(clientProfileTable.userId, userId)))
+		.limit(1);
+	if (owner) return true;
+	const [staff] = await db
+		.select({ id: clientStaffProfileTable.id })
+		.from(clientStaffProfileTable)
+		.where(and(eq(clientStaffProfileTable.companyId, companyId), eq(clientStaffProfileTable.userId, userId)))
+		.limit(1);
+	return !!staff;
+}
 
 export async function load(event: RequestEvent) {
 	const token = event.params.token;
@@ -24,11 +46,12 @@ export async function load(event: RequestEvent) {
 			.where(eq(userInviteTable.token, token));
 
 		if (!invite) {
+			// Accepting an invite clears its token, so an accepted invite lands here
+			// too: people go back to the invite email to get into the app.
 			return {
 				status: 'error',
-				heading: 'Invalid Invitation',
-				message:
-					'This invitation link is invalid or has expired. Please contact your administrator for a new invitation.'
+				heading: 'Invitation already used',
+				message: `This invitation has already been accepted, or it was withdrawn. If you've set up your account, please ${SIGN_IN}. Otherwise, ask the practice to send you a new invitation.`
 			};
 		}
 
@@ -46,14 +69,25 @@ export async function load(event: RequestEvent) {
 		const [existingUser] = await db
 			.select({ id: userTable.id, email: userTable.email })
 			.from(userTable)
-			.where(eq(userTable.email, invite.email));
+			.where(eq(sql`lower(${userTable.email})`, invite.email.toLowerCase()));
 
 		if (existingUser) {
+			const company = invite.companyId ? await getClientCompanyById(invite.companyId).catch(() => null) : null;
+			const practice = esc(company?.companyName ?? 'this practice');
+			// Usually the practice's own login (or a shared office inbox) was invited.
+			if (invite.companyId && (await belongsToCompany(existingUser.id, invite.companyId))) {
+				return {
+					status: 'error',
+					type: 'error',
+					heading: 'You already have access',
+					message: `${esc(invite.email)} already has access to ${practice}, so there's nothing to accept. Please ${SIGN_IN}.`
+				};
+			}
 			return {
 				status: 'error',
 				type: 'error',
-				heading: 'Account Already Exists',
-				message: `An account with this email already exists. Please <a href="/auth/sign-in" class="underline">sign in</a> to continue.`
+				heading: 'This email already has an account',
+				message: `An account already uses ${esc(invite.email)}, so it can't join ${practice} as a team member. You can ${SIGN_IN} to use that account, or ask ${practice} to invite a different email address.`
 			};
 		}
 		if (invite.companyId && invite.staffRole) {
@@ -142,7 +176,9 @@ export const actions = {
 			});
 		}
 		// Redirect to registration page
-		return redirect(302, `/auth/sign-up?email=${encodeURIComponent(invite.email)}&invite=true`);
+		// The invite travels in the link, not only the 15-minute cookie, so a slow
+		// sign-up or a switch of browser can't lose it.
+		return redirect(302, `/auth/sign-up?email=${encodeURIComponent(invite.email)}&invite=${encodeURIComponent(token)}`);
 	},
 	handleClientInvite: async (event: RequestEvent) => {
 		const token = event.params.token;
@@ -199,6 +235,8 @@ export const actions = {
 			});
 		}
 		// Redirect to registration page
-		return redirect(302, `/auth/sign-up?email=${encodeURIComponent(invite.email)}&invite=true`);
+		// The invite travels in the link, not only the 15-minute cookie, so a slow
+		// sign-up or a switch of browser can't lose it.
+		return redirect(302, `/auth/sign-up?email=${encodeURIComponent(invite.email)}&invite=${encodeURIComponent(token)}`);
 	}
 };
