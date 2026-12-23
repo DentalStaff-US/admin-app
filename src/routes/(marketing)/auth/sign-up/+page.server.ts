@@ -30,6 +30,11 @@ import { getUserTimezone } from '$lib/_helpers/UTCTimezoneUtils';
 import { USER_ROLES } from '$lib/config/constants';
 import { logger } from '$lib/server/logger';
 
+/** `?invite=<token>`; the legacy `?invite=true` carries no token (the cookie does). */
+function inviteTokenFrom(param: string | null): string | null {
+	return param && param !== 'true' && /^[A-Za-z0-9-]{16,128}$/.test(param) ? param : null;
+}
+
 export const load: PageServerLoad = async (event) => {
 	if (event.locals.user) {
 		redirect(302, '/dashboard');
@@ -37,11 +42,21 @@ export const load: PageServerLoad = async (event) => {
 
 	const queryParams = event.url.searchParams;
 	const email = queryParams.get('email');
-	const invite = Boolean(queryParams.get('invite'));
+	const inviteParam = queryParams.get('invite');
+	const inviteToken = inviteTokenFrom(inviteParam);
 
 	const form = await superValidate(event, signUpSchema);
 
-	if (email && invite) {
+	if (inviteToken) {
+		// A dead invite goes back to the invite page, which says why (used, withdrawn, expired).
+		const [row] = await db
+			.select({ email: userInviteTable.email, expiresAt: userInviteTable.expiresAt })
+			.from(userInviteTable)
+			.where(eq(userInviteTable.token, inviteToken))
+			.limit(1);
+		if (!row || new Date() > new Date(row.expiresAt)) redirect(303, `/auth/invite/${encodeURIComponent(inviteToken)}`);
+		form.data.email = row.email;
+	} else if (email && inviteParam) {
 		form.data.email = email;
 	}
 
@@ -50,7 +65,7 @@ export const load: PageServerLoad = async (event) => {
 		// Invited staff, and anyone who arrived on a referral link, don't get the
 		// optional "Referral code or partner's email" field.
 		askReferral:
-			!invite && !queryParams.has('ref') && parseRefCookie(event.cookies.get(REF_COOKIE_NAME)) === null
+			!inviteParam && !queryParams.has('ref') && parseRefCookie(event.cookies.get(REF_COOKIE_NAME)) === null
 	};
 };
 
@@ -65,33 +80,40 @@ export const actions = {
 		}
 
 		try {
-			let inviteData = null;
+			let inviteData: {
+				token: string;
+				email: string;
+				invitedRole: string;
+				companyId: string | null;
+				staffRole: string | null;
+				locations: string[];
+			} | null = null;
 
-			// Check for staff / admin invite cookies (admin takes precedence).
+			// The invite comes from the link (?invite=<token>), falling back to the
+			// cookie the invite page sets (admin precedence) for links sent before.
 			const staffInviteCookie = event.cookies.get('staff_invite');
 			const adminInviteCookie = event.cookies.get('admin_invite');
-			if (adminInviteCookie) {
-				inviteData = await JSON.parse(adminInviteCookie);
-			} else if (staffInviteCookie) {
-				inviteData = await JSON.parse(staffInviteCookie);
+			const inviteParam = event.url.searchParams.get('invite');
+			let cookieToken: string | null = null;
+			try {
+				const raw = adminInviteCookie ?? staffInviteCookie;
+				cookieToken = raw ? (String(JSON.parse(raw)?.token ?? '') || null) : null;
+			} catch {
+				cookieToken = null;
+			}
+			const token = inviteTokenFrom(inviteParam) ?? cookieToken;
+
+			// Arrived from an invite but it can't be found: never fall through to
+			// creating a practice-owner account instead of a team member.
+			if (!token && inviteParam) {
+				const message = "We couldn't find your invitation. Please open the link in your invitation email again.";
+				setFlash({ type: 'error', message }, event);
+				return setError(form, 'email', message);
 			}
 
-			// Verify the invite email matches the registration email.
-			if (inviteData && inviteData?.email?.toLowerCase() !== form.data?.email?.toLowerCase()) {
-				setFlash(
-					{
-						type: 'error',
-						message: 'The email address does not match the invitation.'
-					},
-					event
-				);
-				return setError(form, 'email', 'Please use the email address from your invitation.');
-			}
-
-			// The invite cookie is ours but unsigned, so its role is never trusted:
-			// re-read the invite row by token and take the role from there. A forged
-			// cookie could otherwise sign anyone up as SUPERADMIN.
-			if (inviteData) {
+			// The role, practice and locations always come from the invite row,
+			// never the request, so a forged link or cookie can't grant anything.
+			if (token) {
 				const [row] = await db
 					.select({
 						email: userInviteTable.email,
@@ -101,20 +123,24 @@ export const actions = {
 						expiresAt: userInviteTable.expiresAt
 					})
 					.from(userInviteTable)
-					.where(eq(userInviteTable.token, String(inviteData.token ?? '')))
+					.where(eq(userInviteTable.token, token))
 					.limit(1);
-				if (!row || new Date() > new Date(row.expiresAt) || row.email.toLowerCase() !== form.data.email.toLowerCase()) {
-					setFlash({ type: 'error', message: 'This invitation is invalid or has expired.' }, event);
-					return setError(form, 'email', 'This invitation is invalid or has expired.');
+				if (!row || new Date() > new Date(row.expiresAt)) {
+					setFlash({ type: 'error', message: 'This invitation has already been used or has expired.' }, event);
+					return setError(form, 'email', 'This invitation has already been used or has expired.');
 				}
-				// Same for the locations, which decide what they can see. Primary first.
+				if (row.email.toLowerCase() !== form.data.email.toLowerCase()) {
+					setFlash({ type: 'error', message: 'The email address does not match the invitation.' }, event);
+					return setError(form, 'email', 'Please use the email address from your invitation.');
+				}
 				const granted = await db
 					.select({ locationId: companyStaffInviteLocations.locationId })
 					.from(companyStaffInviteLocations)
-					.where(eq(companyStaffInviteLocations.token, String(inviteData.token ?? '')))
+					.where(eq(companyStaffInviteLocations.token, token))
 					.orderBy(desc(companyStaffInviteLocations.isPrimary));
 				inviteData = {
-					...inviteData,
+					token,
+					email: row.email,
 					invitedRole: row.invitedRole,
 					companyId: row.companyId,
 					staffRole: row.staffRole,
@@ -174,9 +200,11 @@ export const actions = {
 
 				if (inviteData) {
 					if (inviteData.invitedRole === USER_ROLES.CLIENT_STAFF) {
-						const clientId = await getClientIdByCompanyId(inviteData.companyId);
+						const { companyId, staffRole } = inviteData;
+						if (!companyId || !staffRole) throw new Error('Staff invite has no practice or staff role');
+						const clientId = await getClientIdByCompanyId(companyId);
 						if (!clientId) {
-							throw new Error(`No client found for company ID: ${inviteData.companyId}`);
+							throw new Error(`No client found for company ID: ${companyId}`);
 						}
 
 						const [staffProfile] = await tx
@@ -184,16 +212,16 @@ export const actions = {
 							.values({
 								id: crypto.randomUUID(),
 								userId: newUserId,
-								companyId: inviteData.companyId,
+								companyId,
 								clientId: clientId,
-								staffRole: inviteData.staffRole
+								staffRole: staffRole as typeof clientStaffProfileTable.$inferInsert.staffRole
 							})
 							.returning();
 
-						await tx.insert(clientStaffLocationTable).values(
+						if (inviteData.locations.length) await tx.insert(clientStaffLocationTable).values(
 							inviteData.locations.map((locationId: string, i: number) => ({
 								id: crypto.randomUUID(),
-								companyId: inviteData.companyId,
+								companyId,
 								staffId: staffProfile.id,
 								locationId,
 								isPrimary: i === 0

@@ -12,6 +12,8 @@ import {
 	getPrimaryLocationForStaff,
 	getStaffLocationsWithMeta,
 	inviteStaffUsersToAccount,
+	emailsWithAccounts,
+	existingAccountInviteMessage,
 	resendInvite,
 	revokeInvite,
 	setStaffLocations
@@ -746,6 +748,13 @@ export const actions = {
 				referrerId: user.id,
 				expiresAt
 			}));
+
+			const taken = await emailsWithAccounts(invites.map((i) => i.email));
+			if (taken.length) {
+				const message = existingAccountInviteMessage(taken);
+				setFlash({ type: 'error', message }, event);
+				return fail(400, { inviteError: message });
+			}
 
 			const results = await inviteStaffUsersToAccount(locations.locationIds, invites);
 			const failures = results.filter((r) => !r.success);
