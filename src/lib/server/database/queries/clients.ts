@@ -1506,6 +1506,29 @@ export async function setStaffLocations(args: {
 	});
 }
 
+/**
+ * The invited emails that already have an account. A staff invite can only be
+ * accepted by signing up, so these can never accept it: an owner inviting the
+ * practice's own login (or a shared office inbox) is the usual case.
+ */
+export async function emailsWithAccounts(emails: string[]): Promise<string[]> {
+	const lower = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+	if (lower.length === 0) return [];
+	const rows = await db
+		.select({ email: userTable.email })
+		.from(userTable)
+		.where(inArray(sql`lower(${userTable.email})`, lower));
+	return [...new Set(rows.map((r) => r.email.toLowerCase()))];
+}
+
+/** The message shown when emailsWithAccounts finds any. */
+export function existingAccountInviteMessage(taken: string[]): string {
+	const list = taken.join(', ');
+	return taken.length === 1
+		? `${list} already has an account (for example, the practice's own login), so it can't be invited as a team member. Invite each person with their own email address.`
+		: `${list} already have accounts, so they can't be invited as team members. Invite each person with their own email address.`;
+}
+
 /** Invites to one or more of a company's locations; the first is the primary. */
 export async function inviteStaffUsersToAccount(locationIds: string[], invitees: NewUserInvite[]) {
 	const [locationId] = locationIds;

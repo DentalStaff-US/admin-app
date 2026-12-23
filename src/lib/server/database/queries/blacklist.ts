@@ -26,6 +26,7 @@ import {
 	type CancellationRole
 } from '$lib/server/cancellations';
 import { recordAction } from '$lib/server/audit/audit';
+import { notifyQualifiedCandidatesOfNewWorkdays, notifyWorkdayDeleted } from '$lib/server/notifications/transactional';
 
 interface AddBlacklistOptions {
 	/** User performing the action — recorded on cancellation audit rows. */
@@ -48,6 +49,11 @@ interface AddBlacklistOptions {
  * Idempotent: a duplicate `(candidateId, companyId)` insert is a no-op, but the
  * future-workday cleanup still runs so a re-trigger reconciles any stragglers.
  *
+ * Every released day goes back to OPEN, so after commit the practice's other
+ * qualified professionals get the usual "new shifts" alert and the day shows
+ * up for them to claim, without anyone having to cancel and repost it. The
+ * blacklisted professional is told each shift was cancelled.
+ *
  * Returns the number of future workdays that were cancelled.
  */
 export async function addCandidateToBlacklist(
@@ -58,7 +64,7 @@ export async function addCandidateToBlacklist(
 	const actorUserId = options.actorUserId ?? null;
 	const actorRole: CancellationRole = toCancellationRole(options.actorRole ?? 'SUPERADMIN');
 
-	return db.transaction(async (tx) => {
+	const { cancelledWorkdays, released } = await db.transaction(async (tx) => {
 		await tx
 			.insert(candidateBlacklistTable)
 			.values({ candidateId, companyId })
@@ -73,7 +79,9 @@ export async function addCandidateToBlacklist(
 				// nullable in the type but the inner joins guarantee a match here).
 				requisitionId: requisitionTable.id,
 				recurrenceDayId: recurrenceDayTable.id,
-				recurrenceDate: recurrenceDayTable.date
+				recurrenceDate: recurrenceDayTable.date,
+				dayStart: recurrenceDayTable.dayStart,
+				dayEnd: recurrenceDayTable.dayEnd
 			})
 			.from(workdayTable)
 			.innerJoin(requisitionTable, eq(requisitionTable.id, workdayTable.requisitionId))
@@ -130,8 +138,44 @@ export async function addCandidateToBlacklist(
 			}
 		});
 
-		return { cancelledWorkdays: futureWorkdays.length };
+		return { cancelledWorkdays: futureWorkdays.length, released: futureWorkdays };
 	});
+
+	await notifyReleasedShifts(candidateId, released);
+	return { cancelledWorkdays };
+}
+
+/**
+ * After a blacklist commits: alert qualified professionals that the released
+ * days are open again (the blacklisted one is excluded by the qualified-list
+ * query), and tell the blacklisted professional each shift was cancelled.
+ * Best effort: the release has already happened; a failed send is logged.
+ */
+async function notifyReleasedShifts(
+	candidateId: string,
+	released: { requisitionId: number; recurrenceDayId: string; recurrenceDate: string; dayStart: Date; dayEnd: Date }[]
+): Promise<void> {
+	if (released.length === 0) return;
+	const byRequisition = new Map<number, string[]>();
+	for (const r of released) byRequisition.set(r.requisitionId, [...(byRequisition.get(r.requisitionId) ?? []), r.recurrenceDayId]);
+	for (const [requisitionId, dayIds] of byRequisition) {
+		try {
+			await notifyQualifiedCandidatesOfNewWorkdays(requisitionId, dayIds);
+		} catch (err) {
+			console.error('[blacklist] open-shift alert failed', { requisitionId, err });
+		}
+	}
+	for (const r of released) {
+		try {
+			await notifyWorkdayDeleted({
+				candidateId,
+				requisitionId: r.requisitionId,
+				recurrenceDay: { date: r.recurrenceDate, dayStart: r.dayStart, dayEnd: r.dayEnd }
+			});
+		} catch (err) {
+			console.error('[blacklist] cancellation notice failed', { recurrenceDayId: r.recurrenceDayId, err });
+		}
+	}
 }
 
 /**
