@@ -28,6 +28,8 @@ import {
 	getPendingInvitesForCompany,
 	getStaffLocationsWithMeta,
 	inviteStaffUsersToAccount,
+	emailsWithAccounts,
+	existingAccountInviteMessage,
 	resendInvite,
 	revokeInvite,
 	setStaffLocations,
@@ -537,6 +539,13 @@ export const actions = {
 				referrerId: user.id,
 				expiresAt: expiresAt
 			}));
+
+			const taken = await emailsWithAccounts(invites.map((i: { email: string }) => i.email));
+			if (taken.length) {
+				const message = existingAccountInviteMessage(taken);
+				setFlash({ type: 'error', message }, event);
+				return fail(400, { form, inviteError: message });
+			}
 
 			// Send invites
 			const results = await inviteStaffUsersToAccount(locations.locationIds, invites);

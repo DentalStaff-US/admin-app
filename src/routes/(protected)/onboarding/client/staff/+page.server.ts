@@ -7,7 +7,9 @@ import {
 	getClientProfilebyUserId,
 	getClientStaffProfilesCount,
 	getPrimaryLocationForCompany,
-	inviteStaffUsersToAccount
+	inviteStaffUsersToAccount,
+	emailsWithAccounts,
+	existingAccountInviteMessage
 } from '$lib/server/database/queries/clients.js';
 import { completeClientOnboarding } from '$lib/server/onboarding/completeClientOnboarding';
 
@@ -106,6 +108,12 @@ export const actions = {
 				referrerId: user.id,
 				expiresAt: expiresAt
 			}));
+
+			const taken = await emailsWithAccounts(invites.map((i: { email: string }) => i.email));
+			if (taken.length) {
+				setFlash({ type: 'error', message: existingAccountInviteMessage(taken) }, event);
+				return fail(400, { form });
+			}
 
 			// Send invites
 			const results = await inviteStaffUsersToAccount([location.id], invites);
