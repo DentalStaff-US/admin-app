@@ -35,11 +35,6 @@ function inviteTokenFrom(param: string | null): string | null {
 	return param && param !== 'true' && /^[A-Za-z0-9-]{16,128}$/.test(param) ? param : null;
 }
 
-/** `?invite=<token>`; the legacy `?invite=true` carries no token (the cookie does). */
-function inviteTokenFrom(param: string | null): string | null {
-	return param && param !== 'true' && /^[A-Za-z0-9-]{16,128}$/.test(param) ? param : null;
-}
-
 export const load: PageServerLoad = async (event) => {
 	if (event.locals.user) {
 		redirect(302, '/dashboard');
