@@ -10,7 +10,11 @@
 	import { format } from 'date-fns';
 	import { ChevronDown, History } from 'lucide-svelte';
 	import type { StatusTone } from '$tokens/status';
+	import { page } from '$app/state';
+	import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
 	import EmptyState from '$dtss/EmptyState.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { cn } from '$lib/utils';
 	import {
 		ACTION_LABELS,
@@ -57,6 +61,7 @@
 
 	const actionLabel = (action: string) =>
 		ACTION_LABELS[action as AuditAction] ?? action.toLowerCase().replace(/_/g, ' ');
+	const viewer = $derived({ isAdmin: checkIsAdmin(page.data.user?.role) });
 	const entityLabel = (entityType: string) =>
 		ENTITY_LABELS[entityType as AuditEntityType] ?? entityType.toLowerCase();
 	const sourceLabel = (source: string | null) =>
@@ -119,10 +124,10 @@
 					<div class="mt-2 space-y-3 rounded-md bg-muted/50 px-3 py-3 text-sm">
 						<dl class="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
 							<dt class="font-semibold text-muted-foreground">Entity</dt>
-							<dd class="break-all font-mono text-xs">{entry.entityType} · {entry.entityId}</dd>
+							<dd class="break-all font-mono text-xs">{entry.entityType} · <RecordLink href={recordHref.entity(viewer, entry.entityType, entry.entityId)}>{entry.entityId}</RecordLink></dd>
 							{#if entry.actorEmail}
 								<dt class="font-semibold text-muted-foreground">Actor</dt>
-								<dd class="break-all">{entry.actorEmail}{entry.userId ? ` · ${entry.userId}` : ''}</dd>
+								<dd class="break-all"><RecordLink href={recordHref.user(viewer, entry.userId)}>{entry.actorEmail}</RecordLink>{entry.userId ? ` · ${entry.userId}` : ''}</dd>
 							{/if}
 							{#if entry.requestPath}
 								<dt class="font-semibold text-muted-foreground">Request</dt>

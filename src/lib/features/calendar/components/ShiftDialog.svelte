@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { Building2, CalendarDays, Clock, MapPin } from 'lucide-svelte';
+	import { page } from '$app/state';
+	import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
+	import RecordLink from '$dtss/RecordLink.svelte';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Button } from '$lib/components/ui/button';
 	import { formatTimezoneName } from '$lib/_helpers/UTCTimezoneUtils';
@@ -10,6 +14,9 @@
 
 	const p = $derived(event?.extendedProps ?? {});
 	const practice = $derived(p.client ?? p.requisition?.client ?? null);
+	const isAdmin = $derived(checkIsAdmin(page.data.user?.role));
+	const practiceHref = $derived(recordHref.practice({ isAdmin }, practice?.clientId));
+	const locationHref = $derived(recordHref.location({ isAdmin }, { clientId: practice?.clientId, locationId: p.location?.id }));
 	const tz = $derived(p.requisition?.referenceTimezone || 'America/New_York');
 	const href = $derived(event && p.type === 'RECURRENCE_DAY' ? requestHref(event) : null);
 	const day = $derived(
@@ -31,7 +38,7 @@
 					{/if}
 					<div class="min-w-0">
 						<Dialog.Title class="text-h2">{String(event.title ?? '').trim()}</Dialog.Title>
-						<Dialog.Description class="truncate">{practice?.companyName ?? ''}</Dialog.Description>
+						<Dialog.Description class="truncate"><RecordLink href={practiceHref}>{practice?.companyName ?? ''}</RecordLink></Dialog.Description>
 					</div>
 				</div>
 				{#if p.recurrenceDay?.status}<div><StatusBadge status={p.recurrenceDay.status} /></div>{/if}
@@ -50,7 +57,7 @@
 					{#if p.location?.name}
 						<div class="flex items-center gap-2">
 							<dt><MapPin class="size-4 text-muted-foreground" aria-hidden="true" /><span class="sr-only">Location</span></dt>
-							<dd class="font-semibold">{p.location.name}</dd>
+							<dd class="font-semibold"><RecordLink href={locationHref}>{p.location.name}</RecordLink></dd>
 						</div>
 					{/if}
 				</dl>

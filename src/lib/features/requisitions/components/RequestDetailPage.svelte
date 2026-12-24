@@ -237,7 +237,7 @@
 				/>
 			</Tabs.Content>
 			<Tabs.Content value="timesheets" class="mt-4">
-				<RequestTimesheetsSection timesheets={data.timesheets ?? []} />
+				<RequestTimesheetsSection timesheets={data.timesheets ?? []} {isAdmin} />
 			</Tabs.Content>
 			<Tabs.Content value="applicants" class="mt-4">
 				<RequestApplicantsSection

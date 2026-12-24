@@ -20,6 +20,7 @@
 	import ProfessionalDocuments from './ProfessionalDocuments.svelte';
 	import ProfessionalEditSheet from './ProfessionalEditSheet.svelte';
 	import ProfessionalOverview from './ProfessionalOverview.svelte';
+	import ReferredBySection from '../ReferredBySection.svelte';
 	import ProfessionalShifts from './ProfessionalShifts.svelte';
 	import ProfessionalTimesheets from './ProfessionalTimesheets.svelte';
 	import { credentialProblems, disciplineCredentials } from '../../credentials';
@@ -31,7 +32,7 @@
 	 * edits in FormSheets. Admin-only tabs and actions follow the same
 	 * staff-admin check (SUPERADMIN or ADMIN); the actions re-check on the server.
 	 */
-	let { data }: { data: any } = $props();
+	let { data, form = null }: { data: any; form?: Record<string, unknown> | null } = $props();
 
 	const candidate = $derived(data.candidate);
 	const isAdmin = $derived(checkIsAdmin(data.user?.role));
@@ -106,6 +107,11 @@
 						onEditDetails={() => (editOpen = true)}
 						onEditDisciplines={() => (disciplinesOpen = true)}
 					/>
+					{#if isAdmin}
+						<div class="mt-6">
+							<ReferredBySection referral={data.referral} affiliateOptions={data.affiliateOptions} canManage={data.canManageReferral} {form} />
+						</div>
+					{/if}
 				{:else if active === 'availability'}
 					<ProfessionalAvailability availability={data.availability} window={data.availabilityWindow} firstName={candidate.user.firstName ?? 'This professional'} />
 				{:else if active === 'shifts'}

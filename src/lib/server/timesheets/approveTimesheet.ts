@@ -9,29 +9,19 @@ import type {
 import {
 	approveTimesheet as approveTimesheetStatus,
 	computeHoursBreakdown,
-	createInvoiceRecord,
-	createPaperInvoiceRecord,
 	getApprovedBilledHoursForWeek,
 	getRequisitionById,
 	getTimesheetById,
 	getUnfinishedWorkdaysForTimesheet,
 	listTimesheetExpenses,
-	getLiveInvoicesForTimesheet,
-	revertTimesheetToPending
+	getLiveInvoicesForTimesheet
 } from '$lib/server/database/queries/requisitions';
 import { getCandidateProfileById } from '$lib/server/database/queries/candidates';
 import { getClientProfileById, getClientSubscription } from '$lib/server/database/queries/clients';
 import { getDisciplineById } from '$lib/server/database/queries/disciplines';
-import {
-	createStripeInvoice,
-	discardStripeInvoice,
-	stripeInvoiceIdFromError,
-	withCardProcessingFee
-} from '$lib/server/stripe';
-import { findLiveStripeInvoicesForTimesheet } from '$lib/server/payments/stripeLiveState';
 import { tryWithAdvisoryLock } from '$lib/server/jobs/withAdvisoryLock';
 import { resolveBillingRecipient } from '$lib/server/billing/recipients';
-import { notifyInvoiceCreated } from '$lib/server/notifications/transactional';
+import { nudgeInvoiceRequest, queueInvoiceRequest, type InvoiceDraft, type NudgeOutcome } from '$lib/server/payments/invoiceRequests';
 import { writeActionHistory } from '$lib/server/database/queries/admin';
 import { logger } from '$lib/server/logger';
 import { computeAdminFee } from './adminFee';
@@ -286,7 +276,8 @@ export function buildPaperLineItems({
 }
 
 export type ApproveTimesheetResult =
-	| { ok: true; timesheet: TimeSheetSelect }
+	/** `invoice`: billed already, or queued in platform-api (billed within a minute or two). */
+	| { ok: true; timesheet: TimeSheetSelect; invoice: NudgeOutcome }
 	| {
 			ok: false;
 			reason:
@@ -356,15 +347,9 @@ async function approveAndInvoiceLocked(
 ): Promise<ApproveTimesheetResult> {
 	const { actorUserId } = opts;
 	const allowedFrom = opts.override ? OVERRIDE_APPROVABLE : NORMAL_APPROVABLE;
-	// Set once the status flip has been written, so the catch knows whether a
-	// rollback is needed and what status to restore.
+	// Set once the status flip (with its invoice request) has committed: from
+	// then on nothing rolls back.
 	let flipped = false;
-	let preFlipStatus: ApprovableStatus = 'PENDING';
-	// Set as soon as Stripe has an invoice for this approval, and once our row
-	// for it exists — the catch uses these to make sure a failure never leaves a
-	// payable Stripe invoice behind a sheet that can be approved (= billed) again.
-	let createdStripeInvoiceId: string | null = null;
-	let invoiceRowCreated = false;
 	try {
 		const [adminConfig] = await db.select().from(adminConfigTable).limit(1);
 
@@ -388,7 +373,6 @@ async function approveAndInvoiceLocked(
 		if (!allowedFrom.includes(preApproval.status as ApprovableStatus)) {
 			return { ok: false, reason: 'NOT_PENDING' };
 		}
-		preFlipStatus = preApproval.status as ApprovableStatus;
 
 		// A timesheet is billed exactly once. Refuse if a live invoice already
 		// exists for it — in our DB, or in Stripe itself (Stripe is the source of
@@ -472,29 +456,8 @@ async function approveAndInvoiceLocked(
 		if (!isPaperBilling && !stripeCustomerId) {
 			return { ok: false, reason: 'NO_STRIPE_CUSTOMER' };
 		}
-		if (!isPaperBilling) {
-			try {
-				const inStripe = await findLiveStripeInvoicesForTimesheet(timesheetId);
-				if (inStripe.length > 0) {
-					logger.error('approve refused: Stripe already has a live invoice for this timesheet', {
-						timesheetId,
-						stripeInvoiceIds: inStripe.map((i) => i.id)
-					});
-					return {
-						ok: false,
-						reason: 'ALREADY_INVOICED',
-						existingInvoiceNumbers: inStripe.map((i) => i.number ?? i.id!)
-					};
-				}
-			} catch (error) {
-				// Search is a supplement to the DB check + lock + compare-and-set
-				// flip; don't block every approval when it's unavailable.
-				logger.error('stripe invoice search failed during approve pre-flight', {
-					error,
-					timesheetId
-				});
-			}
-		}
+		// The Stripe-side "already billed?" search now runs in platform-api when it
+		// bills (createInvoiceForSource), next to the Stripe calls.
 
 		// Only ever put the candidate/professional's name on the invoice.
 		const { candidate } = await getCandidateProfileById(preApproval.associatedCandidateId);
@@ -509,11 +472,65 @@ async function approveAndInvoiceLocked(
 		// address the invoice-created email.
 		const billingRecipient = await resolveBillingRecipient(preApproval.associatedClientId);
 
-		// ---- Commit: flip the status. Anything that throws from here on is rolled
-		// back to the pre-flip status in the catch below.
+		// ---- Commit: flip the status and queue the invoice request in ONE
+		// transaction. Billing itself happens in platform-api, which retries from
+		// the outbox if Stripe or the API is down, so nothing after this point can
+		// make the approval fail or need rolling back (MN-5).
+		const companyName = clientProfile?.company?.companyName ?? null;
+		const hoursDescription = `Regular hours worked for ${candidateName}`;
+		const lineInputs = {
+			regularHours: breakdown.regularHours,
+			overtimeHours: breakdown.overtimeHours,
+			regularCents: breakdown.regularCents,
+			overtimeCents: breakdown.overtimeCents,
+			effectiveRateDollars: effectiveRate ?? 0,
+			adminFeeCents,
+			hoursDescription,
+			expenses: approvedExpenses,
+			priorWeekHours
+		};
+		const draftFor = (approved: TimeSheetSelect): InvoiceDraft => ({
+			source: { type: 'timesheet', id: approved.id, decidedAt: (approved.approvedAt ?? new Date()).toISOString() },
+			clientId: approved.associatedClientId,
+			actorUserId,
+			method: isPaperBilling ? 'PAPER' : 'STRIPE',
+			stripeCustomerId: isPaperBilling ? null : stripeCustomerId,
+			customerEmail: billingRecipient?.email ?? null,
+			customerName: billingRecipient?.name ?? null,
+			dueDate: timesheetInvoiceDueDate().toISOString(),
+			description: {
+				kind: 'timesheet',
+				candidateName,
+				companyName,
+				requisitionId: approved.requisitionId ?? null,
+				timesheetId: approved.id,
+				regularHours: breakdown.regularHours,
+				overtimeHours: breakdown.overtimeHours,
+				hasAdminFee: adminFeeCents > 0,
+				disciplineName: discipline?.name ?? null,
+				disciplineAbbreviation: discipline?.abbreviation ?? null
+			},
+			stripeLines: isPaperBilling ? [] : buildStripeLineItems(lineInputs),
+			paperLines: isPaperBilling ? buildPaperLineItems(lineInputs) : [],
+			metadata: { userId: actorUserId ?? 'system', timesheetId: approved.id, clientId: approved.associatedClientId },
+			timesheet: {
+				id: approved.id,
+				requisitionId: approved.requisitionId ?? null,
+				candidateId: approved.associatedCandidateId,
+				weekBeginDate: approved.weekBeginDate
+			},
+			requisitionId: approved.requisitionId ?? null,
+			candidateId: approved.associatedCandidateId,
+			sourceColumn: 'timesheet'
+		});
+
+		let requestId: string | null = null;
 		const timesheet = await approveTimesheetStatus(timesheetId, actorUserId, adminFee.snapshot, {
 			allowedFrom,
-			override: opts.override
+			override: opts.override,
+			onApproved: async (tx, approved) => {
+				requestId = await queueInvoiceRequest(tx, draftFor(approved));
+			}
 		});
 		if (!timesheet) {
 			// Someone else flipped it between our read and our write.
@@ -521,116 +538,8 @@ async function approveAndInvoiceLocked(
 		}
 		flipped = true;
 
-		if (isPaperBilling) {
-			const effectiveRateDollars = effectiveRate ?? 0;
-			const paperInvoice = await createPaperInvoiceRecord(
-				{
-					clientId: timesheet.associatedClientId,
-					amountInDollars: (finalAmt / 100).toFixed(2),
-					customerEmail: billingRecipient?.email ?? undefined,
-					dueDate: timesheetInvoiceDueDate(),
-					sourceType: 'timesheet',
-					timesheetId: timesheet.id,
-					requisitionId: timesheet.requisitionId ?? undefined,
-					candidateId: timesheet.associatedCandidateId,
-					description: buildTimesheetInvoiceDescription({
-						candidateName,
-						companyName: clientProfile?.company?.companyName ?? null,
-						requisitionId: timesheet.requisitionId ?? null,
-						timesheetId: timesheet.id,
-						regularHours: breakdown.regularHours,
-						overtimeHours: breakdown.overtimeHours,
-						hasAdminFee: adminFeeCents > 0,
-						hasProcessingFee: false,
-						disciplineName: discipline?.name ?? null,
-						disciplineAbbreviation: discipline?.abbreviation ?? null
-					}),
-					lineItems: buildPaperLineItems({
-						regularHours: breakdown.regularHours,
-						overtimeHours: breakdown.overtimeHours,
-						regularCents: breakdown.regularCents,
-						overtimeCents: breakdown.overtimeCents,
-						effectiveRateDollars,
-						adminFeeCents,
-						hoursDescription: `Regular hours worked for ${candidateName}`,
-						expenses: approvedExpenses,
-						priorWeekHours
-					})
-				},
-				actorUserId
-			);
-			invoiceRowCreated = true;
-
-			if (paperInvoice?.id) {
-				await notifyCreatedSafely({ invoiceId: paperInvoice.id, dueDate: paperInvoice.dueDate });
-			}
-		} else {
-			const baseLineItems = buildStripeLineItems({
-				regularHours: breakdown.regularHours,
-				regularCents: breakdown.regularCents,
-				overtimeCents: breakdown.overtimeCents,
-				overtimeHours: breakdown.overtimeHours,
-				effectiveRateDollars: effectiveRate ?? 0,
-				adminFeeCents,
-				hoursDescription: `Regular hours worked for ${candidateName}`,
-				expenses: approvedExpenses,
-				priorWeekHours
-			});
-			// Appends a card processing fee (3%) only for card-paying clients.
-			// Narrowed by the pre-flight NO_STRIPE_CUSTOMER guard above.
-			const lineItems = await withCardProcessingFee(stripeCustomerId!, baseLineItems);
-			const hasProcessingFee = lineItems.length > baseLineItems.length;
-
-			const stripeInvoice = await createStripeInvoice(
-				stripeCustomerId!,
-				lineItems,
-				{
-					userId: actorUserId ?? 'system',
-					timesheetId: timesheet.id,
-					clientId: timesheet.associatedClientId
-				},
-				buildTimesheetInvoiceDescription({
-					candidateName,
-					companyName: clientProfile?.company?.companyName ?? null,
-					requisitionId: timesheet.requisitionId ?? null,
-					timesheetId: timesheet.id,
-					regularHours: breakdown.regularHours,
-					overtimeHours: breakdown.overtimeHours,
-					hasAdminFee: adminFeeCents > 0,
-					hasProcessingFee,
-					disciplineName: discipline?.name ?? null,
-					disciplineAbbreviation: discipline?.abbreviation ?? null
-				}),
-				timesheetInvoiceDueDate(),
-				{
-					// Unique per approval (the flip's timestamp), identical across any
-					// retry within it — Stripe returns the same invoice, never a second.
-					idempotencyKey: `timesheet-invoice:${timesheet.id}:${timesheet.approvedAt?.getTime() ?? 0}`
-				}
-			);
-			createdStripeInvoiceId = stripeInvoice.id ?? null;
-
-			const invoiceRow = await createInvoiceRecord(
-				{
-					clientId: timesheet.associatedClientId,
-					timesheet,
-					stripeInvoice,
-					amountInDollars: (stripeInvoice.amount_due / 100).toFixed(2)
-				},
-				actorUserId
-			);
-			invoiceRowCreated = true;
-
-			// Stripe no longer mails the invoice itself (see createStripeInvoice) —
-			// we own delivery so it reaches the billing contact, not the login email.
-			if (invoiceRow?.id) {
-				await notifyCreatedSafely({
-					invoiceId: invoiceRow.id,
-					hostedUrl: stripeInvoice.hosted_invoice_url,
-					dueDate: invoiceRow.dueDate
-				});
-			}
-		}
+		// Bill it now if platform-api answers; otherwise the outbox drain does.
+		const invoice = await nudgeInvoiceRequest(requestId);
 
 		// Explicit, unambiguous audit row for timed auto-approval (silence = consent),
 		// separate from the status-flip row so the history shows *why* and that no
@@ -661,73 +570,12 @@ async function approveAndInvoiceLocked(
 			});
 		}
 
-		return { ok: true, timesheet };
+		return { ok: true, timesheet, invoice };
 	} catch (err) {
-		const orphanStripeId = createdStripeInvoiceId ?? stripeInvoiceIdFromError(err);
-		logger.error('approveAndInvoiceTimesheet failed', {
-			error: err,
-			timesheetId,
-			actorUserId,
-			flipped,
-			stripeInvoiceId: orphanStripeId,
-			invoiceRowCreated
-		});
-
-		// The sheet is billed (our row exists): the failure was after the fact
-		// (e.g. the auto-approval audit row). Reverting would make it billable a
-		// second time — leave it APPROVED.
-		if (invoiceRowCreated) return { ok: false, reason: 'ERROR' };
-
-		// Only roll back a sheet we actually flipped; a pre-flight throw (e.g. a
-		// candidate lookup 404) must not write anything.
-		if (!flipped) return { ok: false, reason: 'ERROR' };
-
-		// Stripe has an invoice we have no row for. Make it unpayable BEFORE the
-		// sheet becomes approvable again, or the retry bills it twice.
-		if (orphanStripeId) {
-			try {
-				const outcome = await discardStripeInvoice(orphanStripeId);
-				logger.info('discarded orphan Stripe invoice after failed approval', {
-					timesheetId,
-					stripeInvoiceId: orphanStripeId,
-					outcome
-				});
-			} catch (discardErr) {
-				// Can't prove the orphan is dead — keep the sheet APPROVED so nothing
-				// re-bills it, and shout. An admin has to resolve it in Stripe.
-				logger.error('ORPHANED STRIPE INVOICE: failed approval could not discard it', {
-					error: discardErr,
-					timesheetId,
-					stripeInvoiceId: orphanStripeId
-				});
-				return { ok: false, reason: 'ERROR' };
-			}
-		}
-
-		// Restore the pre-flip status so a DISCREPANCY sheet isn't silently
-		// relabelled PENDING. (A DRAFT/REJECTED override rolls back to PENDING, as
-		// the override action always has.)
-		await revertTimesheetToPending(
-			timesheetId,
-			actorUserId,
-			preFlipStatus === 'DISCREPANCY' ? 'DISCREPANCY' : 'PENDING'
-		);
+		logger.error('approveAndInvoiceTimesheet failed', { error: err, timesheetId, actorUserId, flipped });
+		// After the flip the approval and its invoice request are committed
+		// together; a later failure (the auto-approval audit row) must not undo
+		// them. Before the flip nothing was written.
 		return { ok: false, reason: 'ERROR' };
-	}
-}
-
-/**
- * The invoice-created email is sent AFTER the sheet is billed. A mail failure
- * must never roll the approval back — that is exactly how a sheet used to end
- * up re-approvable with a live, payable invoice already out there.
- */
-async function notifyCreatedSafely(args: Parameters<typeof notifyInvoiceCreated>[0]) {
-	try {
-		await notifyInvoiceCreated(args);
-	} catch (error) {
-		logger.error('invoice-created notification failed (invoice stands)', {
-			error,
-			invoiceId: args.invoiceId
-		});
 	}
 }

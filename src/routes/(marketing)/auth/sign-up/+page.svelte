@@ -2,8 +2,7 @@
 	import * as Card from '$lib/components/ui/card';
 	import * as Alert from '$lib/components/ui/alert';
 	import { TERMS_PRIVACY_WEBSITE } from '$lib/config/constants';
-	import { userSchema } from '$lib/config/zod-schemas';
-	import { Loader2, AlertCircle } from 'lucide-svelte';
+	import { Loader2, AlertCircle, ChevronDown } from 'lucide-svelte';
 	import { superForm } from 'sveltekit-superforms/client';
 	import Input from '$lib/components/ui/input/input.svelte';
 	import Label from '$lib/components/ui/label/label.svelte';
@@ -11,16 +10,10 @@
 	import { Button } from '$lib/components/ui/button';
 	import AuthShell from '$lib/components/auth/auth-shell.svelte';
 
-	const signUpSchema = userSchema.pick({
-		firstName: true,
-		lastName: true,
-		email: true,
-		password: true,
-		terms: true
-	});
-
 	export let data;
 	const { signupForm } = data;
+	// Opened once if it already holds a value (e.g. after a failed submit); never toggled by typing.
+	const referralOpen = Boolean(signupForm.data.referralCode);
 
 	const {
 		form: formData,
@@ -99,6 +92,34 @@
 							<p class="text-sm text-destructive">{$errors.password}</p>
 						{/if}
 					</div>
+					{#if data.askReferral}
+						<details class="group rounded-md border border-border" open={referralOpen}>
+							<summary
+								class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden"
+							>
+								Were you referred? (optional)
+								<ChevronDown class="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+							</summary>
+							<div class="grid gap-1.5 px-4 pb-4">
+								<Label for="referralCode">Referral code or partner's email</Label>
+								<Input
+									id="referralCode"
+									name="referralCode"
+									autocomplete="off"
+									autocapitalize="characters"
+									maxlength={300}
+									placeholder="e.g. ABCD2345"
+									bind:value={$formData.referralCode}
+								/>
+								<p class="text-xs text-muted-foreground">
+									The code from your invite, or the email of the person who sent you. Leave it blank if no one did.
+								</p>
+								{#if $errors.referralCode}
+									<p class="text-sm text-destructive">{$errors.referralCode}</p>
+								{/if}
+							</div>
+						</details>
+					{/if}
 					<div class="flex flex-row items-start space-x-3 rounded-md border border-slate-200 p-4">
 						<Checkbox id="terms" bind:checked={$formData.terms} aria-labelledby="terms-label" />
 						<div class="text-sm leading-relaxed">

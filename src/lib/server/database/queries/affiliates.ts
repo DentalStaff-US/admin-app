@@ -7,7 +7,7 @@
  *
  * The ledger is APPEND-ONLY — corrections are new rows, never edits or deletes.
  */
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import db from '$lib/server/database/drizzle';
 import {
@@ -124,6 +124,59 @@ export async function resolveCode(rawCode: string) {
 
 	return {
 		code: { id: row.codeId, active: row.codeActive },
+		affiliate: {
+			id: row.affiliateId,
+			userId: row.affiliateUserId,
+			status: row.affiliateStatus as AffiliateStatus,
+			contactEmail: row.contactEmail,
+			ownerEmail: row.ownerEmail
+		}
+	};
+}
+
+/**
+ * The affiliate a signup typed the email of ("who referred you?"), as the same
+ * shape `resolveCode` returns, credited through their primary code. Matches the
+ * affiliate's sign-in email or their contact email; an active affiliate wins if
+ * both somehow match different profiles.
+ */
+export async function resolveAffiliateByEmail(rawEmail: string) {
+	const email = rawEmail.trim().toLowerCase();
+	if (!email) return null;
+
+	const [row] = await db
+		.select({
+			codeId: affiliateReferralCodeTable.id,
+			code: affiliateReferralCodeTable.code,
+			codeActive: affiliateReferralCodeTable.active,
+			affiliateId: affiliateProfileTable.id,
+			affiliateUserId: affiliateProfileTable.userId,
+			affiliateStatus: affiliateProfileTable.status,
+			contactEmail: affiliateProfileTable.contactEmail,
+			ownerEmail: userTable.email
+		})
+		.from(affiliateProfileTable)
+		.innerJoin(userTable, eq(affiliateProfileTable.userId, userTable.id))
+		.innerJoin(
+			affiliateReferralCodeTable,
+			and(
+				eq(affiliateReferralCodeTable.affiliateId, affiliateProfileTable.id),
+				eq(affiliateReferralCodeTable.isPrimary, true)
+			)
+		)
+		.where(
+			or(
+				eq(sql`lower(${userTable.email})`, email),
+				eq(sql`lower(trim(${affiliateProfileTable.contactEmail}))`, email)
+			)
+		)
+		.orderBy(sql`(${affiliateProfileTable.status} = 'ACTIVE') desc`)
+		.limit(1);
+
+	if (!row) return null;
+
+	return {
+		code: { id: row.codeId, code: row.code, active: row.codeActive },
 		affiliate: {
 			id: row.affiliateId,
 			userId: row.affiliateUserId,
@@ -275,7 +328,7 @@ export async function applyAttribution(
 				codeId: decision.codeId,
 				referredUserId: input.referredUserId,
 				referredRole: input.referredRole,
-				attributionSource: 'COOKIE',
+				attributionSource: decision.source,
 				status: 'REJECTED',
 				rejectedReason: decision.reason
 			})

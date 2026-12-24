@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Coverage, next 7 days (10 §3.2): locations × days on plain CSS grid; a
 	// per-day list on phones. Rows with the most gaps come first.
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { CalendarCheck } from 'lucide-svelte';
 	import EmptyState from '$dtss/EmptyState.svelte';
 	import Section from '$dtss/Section.svelte';
@@ -75,8 +77,8 @@
 				{#each rows as row (row.locationId)}
 					<div role="row" class="contents">
 						<span role="rowheader" class="min-w-0 py-1">
-							<span class="block truncate text-sm font-semibold">{row.companyName}</span>
-							<span class="block truncate text-xs text-muted-foreground">{row.locationName}</span>
+							<span class="block truncate text-sm font-semibold"><RecordLink href={recordHref.practice({ isAdmin: true }, row.clientId)}>{row.companyName}</RecordLink></span>
+							<span class="block truncate text-xs text-muted-foreground"><RecordLink href={recordHref.location({ isAdmin: true }, { clientId: row.clientId, locationId: row.locationId })}>{row.locationName}</RecordLink></span>
 						</span>
 						{#each row.cells as cell (cell.date)}
 							<span role="cell">
@@ -100,8 +102,8 @@
 						{#each day.entries as e (e.row.locationId)}
 							<li class="grid grid-cols-[1fr_4rem] items-center gap-3">
 								<span class="min-w-0">
-									<span class="block truncate text-sm">{e.row.companyName}</span>
-									<span class="block truncate text-xs text-muted-foreground">{e.row.locationName}</span>
+									<span class="block truncate text-sm"><RecordLink href={recordHref.practice({ isAdmin: true }, e.row.clientId)}>{e.row.companyName}</RecordLink></span>
+									<span class="block truncate text-xs text-muted-foreground"><RecordLink href={recordHref.location({ isAdmin: true }, { clientId: e.row.clientId, locationId: e.row.locationId })}>{e.row.locationName}</RecordLink></span>
 								</span>
 								<CoverageCell cell={e.cell} label="{rowName(e.row)} · {formatDateOnly(e.cell.date)}" onopen={() => open(e.row, e.cell)} />
 							</li>

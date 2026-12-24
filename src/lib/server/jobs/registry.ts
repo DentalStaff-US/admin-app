@@ -21,6 +21,29 @@ export const jobs: JobDefinition[] = [
 		rule: () => ny({ hour: 0, minute: 0, second: 0 })
 	},
 	{
+		// Safety net under the Stripe webhook (platform-api does the work).
+		name: 'syncStripePayments',
+		endpoint: '/jobs/payments/syncStripePayments',
+		schedule: 'hourly at :20',
+		rule: () => ny({ minute: 20, second: 0 })
+	},
+	{
+		// One-off and resumable: `npm run job -- backfillStripePayments` until done.
+		name: 'backfillStripePayments',
+		endpoint: '/jobs/payments/backfillStripePayments',
+		schedule: 'manual',
+		rule: () => ({}),
+		enabled: false
+	},
+	{
+		// Side effects platform-api queued for this app (payments: emails,
+		// commission, requisition payment status). Each minute.
+		name: 'drainAdminOutbox',
+		endpoint: '/jobs/outbox/drainAdminOutbox',
+		schedule: 'every minute',
+		rule: () => ({ second: 15 })
+	},
+	{
 		name: 'processInvoiceReminders',
 		endpoint: '/jobs/invoices/processInvoiceReminders',
 		schedule: 'daily at 7:00 AM ET',

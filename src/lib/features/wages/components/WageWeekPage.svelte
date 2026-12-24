@@ -10,6 +10,8 @@
 	import ConfirmDialog from '$dtss/ConfirmDialog.svelte';
 	import Page from '$dtss/Page.svelte';
 	import PageHeader from '$dtss/PageHeader.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { hoursText } from '$features/timesheets/timesheets';
@@ -41,6 +43,7 @@
 	<PageHeader title={week.professional} description={`Week of ${week.weekLabel}`}>
 		{#snippet actions()}
 			<StatusBadge status={isDue ? 'WAGES_DUE' : 'WAGES_PAID'} />
+			<Button variant="outline" href={recordHref.professional({ isAdmin: true }, week.candidateId)}>View profile</Button>
 			{#if canMark}
 				{#if isDue}
 					<Button class="gap-1" on:click={() => (confirmOpen = true)}><CircleDollarSign class="size-4" aria-hidden="true" /> Mark week paid</Button>
@@ -69,7 +72,13 @@
 				<tbody class="divide-y">
 					{#each week.lines as l (l.timesheetId)}
 						<tr>
-							<td class="px-4 py-3">{l.practice ?? '—'}</td>
+							<td class="px-4 py-3">
+								{#if l.companyName || l.locationName}
+									<RecordLink href={recordHref.practice({ isAdmin: true }, l.clientId)}>{l.companyName ?? ''}</RecordLink>{#if l.companyName && l.locationName}{' · '}{/if}<RecordLink
+										href={recordHref.location({ isAdmin: true }, { clientId: l.clientId, locationId: l.locationId })}>{l.locationName ?? ''}</RecordLink
+									>
+								{:else}{l.practice ?? '—'}{/if}
+							</td>
 							<td class="px-4 py-3">
 								{#if l.requisitionId}<a href="/requisitions/{l.requisitionId}" class="hover:underline">{requisitionLabel(l)}</a>{:else}{requisitionLabel(l)}{/if}
 							</td>

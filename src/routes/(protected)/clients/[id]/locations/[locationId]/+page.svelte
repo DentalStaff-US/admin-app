@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { getDayName } from '$lib/_helpers';
 	import Page from '$dtss/Page.svelte';
 	import Section from '$dtss/Section.svelte';
@@ -174,6 +176,10 @@
 		}
 	}
 </script>
+
+{#snippet ownerPracticeCell()}
+	<RecordLink href={recordHref.practice({ isAdmin: true }, client.profile.id)}>{client.company.companyName}</RecordLink>
+{/snippet}
 
 {#if location}
 	<Page>
@@ -528,7 +534,7 @@
 							     before location edits propagated. Re-syncing keeps local shift times. -->
 							{#if timezoneDriftCount > 0}
 								<Notice tone="warning" title="{timezoneDriftCount} requisition{timezoneDriftCount === 1 ? '' : 's'} not on this location's timezone">
-									<p>{(data.timezoneDrift?.requisitions ?? []).map((r) => `#${r.id} (${r.referenceTimezone})`).join(', ')}</p>
+									<p>{#each data.timezoneDrift?.requisitions ?? [] as r, i (r.id)}{#if i}, {/if}<RecordLink href={recordHref.requisition(r.id)}>#{r.id}</RecordLink> ({r.referenceTimezone}){/each}</p>
 									<form
 										class="mt-2"
 										method="POST"
@@ -562,14 +568,14 @@
 								size="md"
 							/>
 							<div class="min-w-0">
-								<p class="font-semibold">{client.user.firstName} {client.user.lastName}</p>
+								<p class="font-semibold"><RecordLink href={recordHref.user({ isAdmin: true }, client.user.id)}>{client.user.firstName} {client.user.lastName}</RecordLink></p>
 								<p class="truncate text-sm text-muted-foreground">{client.user.email}</p>
 							</div>
 						</div>
 						<FactGrid
 							columns={2}
 							facts={[
-								{ label: 'Practice', value: client.company.companyName },
+								{ label: 'Practice', cell: ownerPracticeCell },
 								...(client.company.licenseNumber ? [{ label: 'License', value: client.company.licenseNumber }] : [])
 							]}
 						/>

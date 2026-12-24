@@ -54,6 +54,11 @@ export const userSchema = z.object({
 	updatedAt: z.date().optional()
 });
 
+/** The signup form. `referralCode` is the optional "Referral code or partner's email". */
+export const signUpSchema = userSchema
+	.pick({ firstName: true, lastName: true, email: true, password: true, terms: true })
+	.extend({ referralCode: z.string().trim().max(300).optional().default('') });
+
 export const clientProfileSchema = z.object({
 	birthday: z.coerce.date().nullable().optional(),
 	cell_phone: usPhoneField().nullable().optional()

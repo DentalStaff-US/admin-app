@@ -8,7 +8,6 @@ import {
 	getClientCompanyByClientId,
 	getLocationByIdForCompany,
 	getClientProfileById,
-	getClientSubscription,
 	getPendingInvitesForCompany,
 	getPrimaryLocationForStaff,
 	getStaffLocationsWithMeta,
@@ -27,27 +26,19 @@ import { buildLocationAddressPatch } from '$lib/server/address';
 import { fail, redirect } from '@sveltejs/kit';
 import { CLIENT_STATUS, USER_ROLES, type ClientStatus } from '$lib/config/constants';
 import {
-	notifyClientStatusChange,
-	notifyInvoiceCreated
+	notifyClientStatusChange
 } from '$lib/server/notifications/transactional';
-import {
-	resolveBillingRecipient,
-	syncStripeCustomerBillingEmail
-} from '$lib/server/billing/recipients';
 import {
 	getSupportTicketsForClient
 	// getSupportTicketsForUser
 } from '$lib/server/database/queries/support';
 import {
-	createInvoiceRecord,
-	createPaperInvoiceRecord,
 	getClientInvoices,
 	getPermanentRequisitionsForCompany,
 	getRequisitionsForClient
 } from '$lib/server/database/queries/requisitions';
-import { createStripeInvoice, withCardProcessingFee } from '$lib/server/stripe';
-import { syncBillingFromStripe } from '$lib/server/database/queries/billing';
-import { dueDateEndOfDayInTimezone } from '$lib/_helpers/UTCTimezoneUtils';
+import { randomUUID } from 'node:crypto';
+import { api, ApiError, unwrap } from '$lib/server/api';
 import { logger } from '$lib/server/logger';
 import { z } from 'zod';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
@@ -69,6 +60,8 @@ import {
 import db from '$lib/server/database/drizzle';
 import type { User } from '$lib/server/database/schemas/auth';
 import { updateUser } from '$lib/server/database/queries/users';
+import { loadReferredBy, setAffiliateAction } from '$lib/server/affiliate/referredBy';
+import { checkIsAdmin } from '$lib/_helpers/checkIsAdmin';
 import {
 	clientCompanyTable,
 	type ClientCompany,
@@ -155,7 +148,8 @@ const NewInvoiceSchema = z.object({
 	})
 });
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async (event) => {
+	const { locals, params } = event;
 	const user = locals.user;
 	if (!user) {
 		redirect(302, '/auth/sign-in');
@@ -172,7 +166,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	// rather than a potentially-stale DB row. This is the page-load half of
 	// the convergence work — webhook drift (Ginny's case) heals itself the
 	// next time an admin opens this page.
-	await syncBillingFromStripe(id);
+	// Via platform-api, which reads Stripe; a billing outage must not break the page.
+	try {
+		unwrap(await api(event, 'admin').GET('/payments/clients/{clientId}/billing', { params: { path: { clientId: id } } }));
+	} catch (err) {
+		logger.warn('billing state sync from Stripe failed', { error: err, clientId: id });
+	}
 
 	const result = await getClientProfileById(id);
 	const locations = result.company ? await getAllClientLocationsByCompanyId(result.company.id) : [];
@@ -264,8 +263,12 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		? await getBlacklistedCandidatesForCompany(result.company.id)
 		: [];
 
+	// The account owner is the one an affiliate is credited for.
+	const referredBy = await loadReferredBy(user, checkIsAdmin(user?.role) ? result?.user?.id : null);
+
 	return result
 		? {
+				...referredBy,
 				user,
 				client: {
 					profile: result.profile,
@@ -359,6 +362,13 @@ const StaffLocationsSchema = z.object({
 });
 
 export const actions = {
+	/** Who referred this practice (credited through the account owner). */
+	setAffiliate: async (event: RequestEvent) => {
+		const found = await getClientProfileById(event.params.id as string).catch(() => null);
+		const who = found?.company?.companyName || found?.user?.email || 'This practice';
+		return setAffiliateAction(event, found?.user?.id, who);
+	},
+
 	updateStatus: async (event: RequestEvent) => {
 		const user = event.locals.user;
 		const { id: clientId } = event.params;
@@ -428,108 +438,33 @@ export const actions = {
 
 		try {
 			const lineItems = await LineItemSchema.parseAsync(form.data.items);
-			const dateString = form.data.dueDate;
-			const invoiceMethod = form.data.invoiceMethod; // 'STRIPE' | 'PAPER'
-			// Optional placement this invoice pays for. When set, the invoice is stamped
-			// with the requisition (and `sourceType: 'other'`, matching the requisition
-			// page's own invoice action) so it shows up on that requisition instead of
-			// leaving the placement looking unbilled.
-			const requisitionId = form.data.requisitionId;
-			// Left undefined when no requisition is targeted: both factories fall back to
-			// 'manual' on their own (`sourceType = 'manual'` / `sourceType ?? 'manual'`).
-			const sourceType = requisitionId ? ('other' as const) : undefined;
+			// Optional placement this invoice pays for: stamped on the invoice so it
+			// shows on that requisition instead of leaving the placement looking unbilled.
+			const requisitionId = form.data.requisitionId ?? null;
 
-			// Get client info for customer name/email. The invoice goes to the
-			// billing contact, which is separate from the account owner's login
-			// email; `resolveBillingRecipient` falls back to the owner when unset.
-			const clientResult = await getClientProfileById(clientId);
-			const billingRecipient = await resolveBillingRecipient(clientId);
-			const customerName =
-				billingRecipient?.name ?? `${clientResult.user.firstName} ${clientResult.user.lastName}`;
-			const customerEmail = billingRecipient?.email ?? clientResult.user.email;
-
-			if (invoiceMethod === 'PAPER') {
-				const paperInvoice = await createPaperInvoiceRecord(
-					{
+			// platform-api bills it: recipient (billing contact, else owner), Stripe or
+			// paper, the 3% card fee for card-paying practices, and the invoice email.
+			// The Idempotency-Key also keys the Stripe invoice, so a retried submit
+			// can't bill twice.
+			unwrap(
+				await api(request, 'admin').POST('/payments/invoices', {
+					params: { header: { 'idempotency-key': `one-off-${clientId}-${randomUUID()}` } },
+					body: {
 						clientId,
-						amountInDollars: form.data.amount.toFixed(2),
-						dueDate: dateString,
-						description: form.data.description,
+						method: form.data.invoiceMethod === 'PAPER' ? 'PAPER' : 'STRIPE',
+						description: form.data.description ?? '',
+						// Blank = due today (business time zone), as "due upon receipt" was.
+						dueDate: form.data.dueDate || new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
 						requisitionId,
-						sourceType,
-						lineItems: lineItems.map((item) => ({
-							id: crypto.randomUUID(),
-							description: item.description ?? null,
-							quantity: item.quantity,
-							rate: item.rate,
-							unit_amount: Math.round(item.rate * 100),
-							unit_amount_excluding_tax: Math.round(item.rate * 100),
-							amount: Math.round(item.amount * 100),
-							currency: 'usd',
-							type: 'paper' as const,
-							category: 'OTHER' as const
-						})),
-						customerEmail,
-						customerName
-					},
-					user.id
-				);
-
-				if (paperInvoice?.id) {
-					await notifyInvoiceCreated({
-						invoiceId: paperInvoice.id,
-						dueDate: paperInvoice.dueDate
-					});
-				}
-			} else {
-				// Existing Stripe flow. Anchor the picked date to end-of-day in
-				// the business timezone so "due today" submitted from ET in the
-				// morning still resolves to a future UTC instant (Stripe rejects
-				// past `due_date` values).
-				const dueDate = dueDateEndOfDayInTimezone(dateString)?.toISOString();
-				const stripeCustomerId = await getClientSubscription(clientId);
-
-				if (stripeCustomerId) {
-					// Adds a card processing fee (3%) for card-paying clients.
-					const invoiceLineItems = await withCardProcessingFee(
-						stripeCustomerId,
-						lineItems.map((item) => ({
-							amountInCents: Math.round(item.amount * 100),
-							description: item.description || '',
+						lines: lineItems.map((item) => ({
+							description: item.description ?? '',
 							quantity: item.quantity || 1,
-							unitAmountInCents: Math.round(item.rate * 100),
-							currency: 'usd'
+							rateCents: Math.round(item.rate * 100),
+							amountCents: Math.round(item.amount * 100)
 						}))
-					);
-					const invoice = await createStripeInvoice(
-						stripeCustomerId,
-						invoiceLineItems,
-						{ clientId, userId: clientResult.user.id },
-						form.data.description,
-						dueDate
-					);
-					const invoiceRow = await createInvoiceRecord(
-						{
-							clientId,
-							stripeInvoice: invoice,
-							amountInDollars: (invoice.amount_due / 100).toFixed(2),
-							requisitionId,
-							sourceType
-						},
-						user.id
-					);
-
-					if (invoiceRow?.id) {
-						await notifyInvoiceCreated({
-							invoiceId: invoiceRow.id,
-							hostedUrl: invoice.hosted_invoice_url,
-							dueDate: invoiceRow.dueDate
-						});
 					}
-				} else {
-					throw new Error('Stripe customer ID not found for the client');
-				}
-			}
+				})
+			);
 
 			setFlash({ type: 'success', message: 'Invoice created successfully' }, request);
 			return message(form, 'Invoice created successfully');
@@ -539,7 +474,7 @@ export const actions = {
 				clientId,
 				distinctId: user?.id
 			});
-			setFlash({ type: 'error', message: 'Failed to create invoice' }, request);
+			setFlash({ type: 'error', message: err instanceof ApiError ? `Failed to create invoice: ${err.message}` : 'Failed to create invoice' }, request);
 			return setError(form, 'Failed to create invoice');
 		}
 	},
@@ -749,7 +684,10 @@ export const actions = {
 				posted('billingState') ||
 				posted('billingZipcode')
 			) {
-				await syncStripeCustomerBillingEmail(client.profile.id).catch((err) =>
+				await api(event, 'admin')
+					.POST('/payments/clients/{clientId}/billing/email-sync', { params: { path: { clientId: client.profile.id } } })
+					.then(unwrap)
+					.catch((err) =>
 					logger.error('billing email stripe sync failed', {
 						error: err,
 						clientId: client.profile.id,

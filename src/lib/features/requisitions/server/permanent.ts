@@ -142,6 +142,8 @@ export type PipelineRow = {
 	createdAt: Date;
 	companyId: string;
 	companyName: string;
+	/** client_profiles.id, for the practice/location links. */
+	clientId?: string | null;
 	locationId: string;
 	locationName: string;
 	disciplineName: string;
@@ -168,6 +170,7 @@ export async function getPermanentPipeline(opts: { done: boolean }): Promise<Pip
 			createdAt: requisitionTable.createdAt,
 			companyId: clientCompanyTable.id,
 			companyName: clientCompanyTable.companyName,
+			clientId: clientCompanyTable.clientId,
 			locationId: companyOfficeLocationTable.id,
 			locationName: companyOfficeLocationTable.name,
 			disciplineName: disciplineTable.name,
@@ -206,7 +209,9 @@ export async function getCandidatePermanentActivity(
 		requestStatus: requisitionTable.status,
 		disciplineName: disciplineTable.name,
 		companyName: clientCompanyTable.companyName,
-		locationName: companyOfficeLocationTable.name
+		locationName: companyOfficeLocationTable.name,
+		clientId: clientCompanyTable.clientId,
+		locationId: companyOfficeLocationTable.id
 	};
 	const [apps, saves] = await Promise.all([
 		db

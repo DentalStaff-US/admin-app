@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import type { Snippet } from 'svelte';
 	import { Ban, Trash2 } from 'lucide-svelte';
 	import DataTable from '$dtss/DataTable.svelte';
@@ -15,6 +17,8 @@
 		email: string;
 		avatarUrl: string | null;
 		companyName: string | null;
+		/** client_profiles.id, for the practice link. */
+		clientId?: string | null;
 		createdAt: string | Date;
 	};
 
@@ -38,11 +42,15 @@
 	const columns: DataColumn<BlacklistRow>[] = [
 		{ id: 'name', header: 'Professional', value: fullName },
 		{ id: 'email', header: 'Email', value: (r) => r.email, class: 'text-muted-foreground' },
-		{ id: 'company', header: 'Practice', value: (r) => r.companyName ?? '—' },
+		{ id: 'company', header: 'Practice', cell: practiceCell },
 		{ id: 'createdAt', header: 'Blocked on', value: (r) => shortDate(r.createdAt) },
 		{ id: 'actions', header: 'Actions', srOnlyHeader: true, cell: actions, class: 'w-px', headerClass: 'w-px' }
 	];
 </script>
+
+{#snippet practiceCell(r: BlacklistRow)}
+	<RecordLink href={recordHref.practice({ isAdmin: true }, r.clientId)}>{r.companyName ?? '—'}</RecordLink>
+{/snippet}
 
 {#snippet actions(r: BlacklistRow)}
 	<div class="flex justify-end">

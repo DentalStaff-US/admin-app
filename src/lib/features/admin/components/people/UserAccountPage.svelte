@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { format } from 'date-fns';
 	import { ArrowLeftRight, Ban, ExternalLink, LogOut, ShieldCheck, Trash2, UserX } from 'lucide-svelte';
 	import { enhance } from '$app/forms';
@@ -114,6 +116,16 @@
 	}
 </script>
 
+{#snippet practicesCell()}
+	{#if overview.practice?.companies.length}
+		{#each overview.practice.companies as co, i (i)}{#if i}, {/if}<RecordLink href={recordHref.practice({ isAdmin: true }, overview.practice.profileId)}>{co.name || 'Unnamed'}</RecordLink>{/each}
+	{:else}None yet{/if}
+{/snippet}
+
+{#snippet staffPracticeCell()}
+	<RecordLink href={recordHref.practice({ isAdmin: true }, overview.staffOf?.clientProfileId)}>{overview.staffOf?.companyName ?? '—'}</RecordLink>
+{/snippet}
+
 {#snippet recordList(rows: [number, string][])}
 	<dl class="divide-y">
 		{#each rows as [n, label] (label)}
@@ -190,7 +202,7 @@
 				columns={3}
 				facts={[
 					{ label: 'Practice status', value: overview.practice.status },
-					{ label: 'Practices', value: overview.practice.companies.map((co) => co.name || 'Unnamed').join(', ') || 'None yet' },
+					{ label: 'Practices', cell: practicesCell },
 					{ label: 'Locations', value: c.locations },
 					{ label: 'Staff accounts', value: c.staffMembers },
 					{ label: 'Cell phone', value: overview.practice.cellPhone },
@@ -213,7 +225,7 @@
 			<FactGrid
 				columns={2}
 				facts={[
-					{ label: 'Practice', value: overview.staffOf.companyName },
+					{ label: 'Practice', cell: staffPracticeCell },
 					{ label: 'Staff role', value: roleLabel(overview.staffOf.staffRole) }
 				]}
 			/>

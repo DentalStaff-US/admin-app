@@ -72,6 +72,19 @@ describe('createApiClient', () => {
 		expect(req.headers.get('x-dtss-client-ip')).toBeNull();
 	});
 
+	it('calls the system surface as this app itself (service:admin-app), with no user headers', async () => {
+		const { key } = testKey();
+		const fetch = vi.fn(async (_r: Request) => ok());
+		const api = createApiClient('system', { userId: null, asService: true, ip: '203.0.113.5' }, { baseUrl: 'https://api.test', signingKey: key, fetch });
+		await api.POST('/payments/jobs/sync');
+		const req = fetch.mock.calls[0]![0];
+		expect(req.url).toBe('https://api.test/v1/system/payments/jobs/sync');
+		const payload = decode(req.headers.get('authorization')!.slice(7).split('.')[1]!);
+		expect(payload).toMatchObject({ iss: 'admin-app', sub: 'service:admin-app' });
+		expect(payload).not.toHaveProperty('act');
+		expect(req.headers.get('x-dtss-client-ip')).toBeNull();
+	});
+
 	it('refuses to call a signed-in surface without a user or a key', async () => {
 		const fetch = vi.fn(async (_r: Request) => ok());
 		await expect(createApiClient('admin', { userId: null }, { baseUrl: 'https://api.test', signingKey: testKey().key, fetch }).GET('/me')).rejects.toThrow(/signed-in user/);

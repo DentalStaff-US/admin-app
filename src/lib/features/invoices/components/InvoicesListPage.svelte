@@ -14,6 +14,8 @@
 	import type { FilterDimension } from '$lib/components/filters/types';
 	import { Button } from '$lib/components/ui/button';
 	import { TONE_CLASSES } from '$tokens/status';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { ListToolbar, usd } from '$features/timesheets';
 	import { INVOICE_TABS, type InvoiceList, type InvoiceListQuery, type InvoiceListRow } from '../invoices';
 
@@ -45,8 +47,8 @@
 
 	const columns = $derived<DataColumn<InvoiceListRow>[]>([
 		{ id: 'number', header: 'Invoice', value: (r) => r.number, sortable: true, class: 'whitespace-nowrap' },
-		{ id: 'party', header: isAdmin ? 'Practice' : 'Professional', value: (r) => (isAdmin ? r.practice : r.professional) ?? '—', sortable: true },
-		{ id: 'request', header: 'Requisition', value: (r) => (r.requisitionId ? `#${r.requisitionId}` : '—') },
+		{ id: 'party', header: isAdmin ? 'Practice' : 'Professional', cell: partyCell, sortable: true },
+		{ id: 'request', header: 'Requisition', cell: requestCell },
 		{ id: 'due', header: 'Due', cell: dueCell, sortable: true },
 		{ id: 'amount', header: 'Amount', value: (r) => usd(r.total), numeric: true, sortable: true },
 		{ id: 'status', header: 'Status', cell: statusCell, sortable: true }
@@ -59,6 +61,14 @@
 <!-- Overdue isn't a stored status, so it gets the warning tone directly. -->
 {#snippet overdue()}
 	<span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold {TONE_CLASSES.warning}">Overdue</span>
+{/snippet}
+
+{#snippet partyCell(r: InvoiceListRow)}
+	{#if isAdmin}<RecordLink href={recordHref.practice({ isAdmin }, r.clientId)}>{r.practice ?? '—'}</RecordLink>{:else}{r.professional ?? '—'}{/if}
+{/snippet}
+
+{#snippet requestCell(r: InvoiceListRow)}
+	{#if r.requisitionId}<RecordLink href={recordHref.requisition(r.requisitionId)}>#{r.requisitionId}</RecordLink>{:else}—{/if}
 {/snippet}
 
 {#snippet dueCell(r: InvoiceListRow)}
@@ -76,7 +86,9 @@
 	<div class="flex items-start justify-between gap-3">
 		<div class="min-w-0">
 			<p class="truncate font-semibold">{r.number}</p>
-			<p class="truncate text-sm text-muted-foreground">{(isAdmin ? r.practice : r.professional) ?? '—'}</p>
+			<p class="truncate text-sm text-muted-foreground">
+				{#if isAdmin}<RecordLink raised href={recordHref.practice({ isAdmin }, r.clientId)}>{r.practice ?? '—'}</RecordLink>{:else}{r.professional ?? '—'}{/if}
+			</p>
 			<p class="text-sm text-muted-foreground">Due {date(r.dueDate)}</p>
 		</div>
 		<div class="flex shrink-0 flex-col items-end gap-1">

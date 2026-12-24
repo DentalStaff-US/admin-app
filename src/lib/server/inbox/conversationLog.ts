@@ -108,6 +108,7 @@ export async function getConversationLog(
 					id: conversationTable.id,
 					updatedAt: conversationTable.updatedAt,
 					practiceName: clientCompanyTable.companyName,
+					practiceClientId: clientCompanyTable.clientId,
 					disciplineName: disciplineTable.name
 				})
 				.from(conversationTable)
@@ -202,6 +203,10 @@ export async function getConversationForReview(conversationId: string, viewerId:
 			avatarUrl: p.avatarUrl
 		})),
 		practiceName: conversation.practice?.name ?? conversation.applicationData?.company?.companyName ?? null,
+		practiceClientId:
+			conversation.practice?.clientId ??
+			(conversation.applicationData?.company as { clientId?: string | null } | null | undefined)?.clientId ??
+			null,
 		disciplineName: (requisition as { disciplineName?: string | null } | null | undefined)?.disciplineName ?? null,
 		requisitionId: requisition?.id ?? null,
 		messages: conversation.messages.map((m) => ({

@@ -2,7 +2,7 @@ import { asc, inArray } from 'drizzle-orm';
 import db from '$lib/server/database/drizzle';
 import { paperInvoiceTransactionTable } from '$lib/server/database/schemas/requisition';
 import { getInvoicesByRequisitionId } from '$lib/server/database/queries/requisitions';
-import { getStripeInvoicePayments } from '$lib/server/stripe';
+import { cachedSucceededPayments } from '$lib/server/payments/cachedState';
 import { logger } from '$lib/server/logger';
 import { summarizeBilling, visibleToViewer } from '$lib/server/requisitions/billingRules';
 
@@ -124,27 +124,22 @@ export async function getRequisitionBilling(
 	const stripeRows = rows
 		.map((r) => r.invoice)
 		.filter((inv) => byId.has(inv.id) && inv.invoiceType !== 'PAPER' && inv.stripeInvoiceId);
-	const stripeResults = await Promise.all(
-		stripeRows.map(async (inv) => ({
-			inv: byId.get(inv.id)!,
-			payments: await getStripeInvoicePayments(inv.stripeInvoiceId!)
-		}))
-	);
-	for (const { inv, payments: sp } of stripeResults) {
-		for (const p of sp) {
-			payments.push({
-				id: p.id,
-				invoiceId: inv.id,
-				invoiceNumber: inv.invoiceNumber,
-				date: p.paidAt,
-				amount: p.amount,
-				method: 'STRIPE',
-				type: 'PAYMENT',
-				status: p.status,
-				batchNumber: null,
-				reference: isClientView ? null : p.reference
-			});
-		}
+	// Settled Stripe payments from our cache, which platform-api reconciles from
+	// Stripe (webhooks + hourly sync); this app no longer calls Stripe.
+	for (const p of await cachedSucceededPayments(stripeRows.map((r) => r.id))) {
+		const inv = byId.get(p.invoiceId)!;
+		payments.push({
+			id: p.id,
+			invoiceId: inv.id,
+			invoiceNumber: inv.invoiceNumber,
+			date: p.paidAt,
+			amount: p.amount,
+			method: 'STRIPE',
+			type: 'PAYMENT',
+			status: 'paid',
+			batchNumber: null,
+			reference: isClientView ? null : p.reference
+		});
 	}
 
 	payments.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());

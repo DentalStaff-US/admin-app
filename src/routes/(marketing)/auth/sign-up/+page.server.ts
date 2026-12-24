@@ -1,13 +1,18 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { REF_COOKIE_NAME } from '$lib/server/affiliate/cookie';
-import { resolveReferralForSignup } from '$lib/server/affiliate/signup';
+import { REF_COOKIE_NAME, parseRefCookie } from '$lib/server/affiliate/cookie';
+import {
+	ENTERED_REFERRAL_NOT_FOUND,
+	UNMATCHED_REFERRAL_MESSAGE,
+	noteUnmatchedReferral,
+	resolveReferralForSignup
+} from '$lib/server/affiliate/signup';
 import { applyAttribution } from '$lib/server/database/queries/affiliates';
 import { setFlash } from 'sveltekit-flash-message/server';
 import { setError, superValidate } from 'sveltekit-superforms/server';
 import { auth } from '$lib/server/auth';
 import { APIError } from 'better-auth/api';
 
-import { userSchema } from '$lib/config/zod-schemas';
+import { signUpSchema } from '$lib/config/zod-schemas';
 import db from '$lib/server/database/drizzle';
 import { desc, eq } from 'drizzle-orm';
 import {
@@ -25,13 +30,10 @@ import { getUserTimezone } from '$lib/_helpers/UTCTimezoneUtils';
 import { USER_ROLES } from '$lib/config/constants';
 import { logger } from '$lib/server/logger';
 
-const signUpSchema = userSchema.pick({
-	firstName: true,
-	lastName: true,
-	email: true,
-	password: true,
-	terms: true
-});
+/** `?invite=<token>`; the legacy `?invite=true` carries no token (the cookie does). */
+function inviteTokenFrom(param: string | null): string | null {
+	return param && param !== 'true' && /^[A-Za-z0-9-]{16,128}$/.test(param) ? param : null;
+}
 
 /** `?invite=<token>`; the legacy `?invite=true` carries no token (the cookie does). */
 function inviteTokenFrom(param: string | null): string | null {
@@ -64,7 +66,11 @@ export const load: PageServerLoad = async (event) => {
 	}
 
 	return {
-		signupForm: form
+		signupForm: form,
+		// Invited staff, and anyone who arrived on a referral link, don't get the
+		// optional "Referral code or partner's email" field.
+		askReferral:
+			!inviteParam && !queryParams.has('ref') && parseRefCookie(event.cookies.get(REF_COOKIE_NAME)) === null
 	};
 };
 
@@ -176,6 +182,7 @@ export const actions = {
 			const referral = await resolveReferralForSignup({
 				cookieValue: event.cookies.get(REF_COOKIE_NAME),
 				urlCode: event.url.searchParams.get('ref'),
+				enteredReferral: form.data.referralCode,
 				hasInvite: Boolean(inviteData),
 				signupUserId: newUserId,
 				signupEmail: email,
@@ -241,6 +248,9 @@ export const actions = {
 				await applyAttribution(referral, { referredUserId: newUserId, referredRole: role }, tx);
 			});
 
+			const referralUnmatched = referral.action === 'SKIP' && referral.reason === ENTERED_REFERRAL_NOT_FOUND;
+			if (referralUnmatched) await noteUnmatchedReferral(newUserId, form.data.referralCode ?? '');
+
 			// Clear invite cookies.
 			if (staffInviteCookie) event.cookies.delete('staff_invite', { path: '/' });
 			if (adminInviteCookie) event.cookies.delete('admin_invite', { path: '/' });
@@ -278,7 +288,7 @@ export const actions = {
 				setFlash(
 					{
 						type: 'success',
-						message: 'Account created. Please check your email to verify your account.'
+						message: `Account created. Please check your email to verify your account.${referralUnmatched ? ` ${UNMATCHED_REFERRAL_MESSAGE}` : ''}`
 					},
 					event
 				);

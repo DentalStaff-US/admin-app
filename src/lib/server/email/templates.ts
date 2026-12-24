@@ -1188,6 +1188,50 @@ ${workdayDetails.comment ? `\n            Comment from Dental Temps Staffing Sol
 			subject: `Invoice Payment Processed | ${APP_NAME}`
 		};
 	},
+	// Bank (ACH) debit started — settles in a few business days. Sent so a
+	// practice doesn't pay a second time while the first payment is in flight.
+	invoicePaymentProcessingNotificationEmail: (paymentDetails: {
+		clientName: string;
+		requisitionNumber?: string | null;
+		description?: string | null;
+		invoiceId: string;
+		transactionAmount: string;
+	}) => {
+		const contact = contactClause('this payment');
+		const invoiceUrl = `${BASE_URL}/invoices/${paymentDetails.invoiceId}`;
+		const forClause = paymentDetails.requisitionNumber
+			? ` for your requisition (Requisition #${paymentDetails.requisitionNumber})`
+			: paymentDetails.description
+				? ` for ${paymentDetails.description}`
+				: '';
+		return {
+			textEmail: `
+            Hello ${paymentDetails.clientName},
+
+            We received your bank payment of ${paymentDetails.transactionAmount}${forClause}. Bank payments take 3–5 business days to clear. There's nothing more you need to do, and please don't pay this invoice again.
+
+            We'll email you again once it clears. You can follow it here: ${invoiceUrl}
+
+            ${contact.text}
+
+            Thank you,
+
+            Dental Temps Staffing Solutions`,
+			htmlEmail: `
+            <p>Hello ${paymentDetails.clientName},</p>
+
+            <p>We received your bank payment of <strong>${paymentDetails.transactionAmount}</strong>${forClause}. Bank payments take 3–5 business days to clear. There's nothing more you need to do, and please don't pay this invoice again.</p>
+
+            <p>We'll email you again once it clears. You can <a href="${invoiceUrl}">follow it here</a>.</p>
+
+            ${contact.html}
+
+            <p>Thank you,</p>
+            <p>Dental Temps Staffing Solutions</p>
+            `.trim(),
+			subject: `Payment Received — Processing | ${APP_NAME}`
+		};
+	},
 	miscelaneousTransactionNotificationEmail: (transactionDetails: {
 		clientName: string;
 		transactionAmount: string;

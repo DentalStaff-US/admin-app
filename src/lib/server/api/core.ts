@@ -14,9 +14,13 @@ import createClient, { type Client, type Middleware } from 'openapi-fetch';
 import type { paths as AdminPaths } from './generated/admin';
 import type { paths as PracticePaths } from './generated/practice';
 import type { paths as PublicPaths } from './generated/public';
+import type { paths as SystemPaths } from './generated/system';
 
-export type Surface = 'admin' | 'practice' | 'public';
-type PathsFor = { admin: AdminPaths; practice: PracticePaths; public: PublicPaths };
+export type Surface = 'admin' | 'practice' | 'public' | 'system';
+type PathsFor = { admin: AdminPaths; practice: PracticePaths; public: PublicPaths; system: SystemPaths };
+
+/** The subject this app uses when it calls the system surface as itself (cron, billing). */
+export const SERVICE_SUBJECT = 'service:admin-app';
 export type ApiClient<S extends Surface> = Client<PathsFor[S]>;
 
 export const ISSUER = 'admin-app';
@@ -118,6 +122,8 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
 export type Caller = {
 	/** The signed-in user; null on the public surface. */
 	userId: string | null;
+	/** Call as this app itself (system surface): signs `service:admin-app`, no user. */
+	asService?: boolean;
 	/** The admin acting as this user (impersonation), if any. */
 	actorUserId?: string | null;
 	ip?: string | null;
@@ -135,7 +141,10 @@ export function createApiClient<S extends Surface>(surface: S, caller: Caller, o
 	});
 	const middleware: Middleware = {
 		onRequest({ request }) {
-			if (surface !== 'public') {
+			if (surface === 'system' || caller.asService) {
+				if (!opts.signingKey) throw new Error('PLATFORM_API_SIGNING_KEY is not set');
+				request.headers.set('authorization', `Bearer ${signAppToken(opts.signingKey, { userId: SERVICE_SUBJECT })}`);
+			} else if (surface !== 'public') {
 				if (!caller.userId) throw new Error(`platform-api /v1/${surface} needs a signed-in user`);
 				if (!opts.signingKey) throw new Error('PLATFORM_API_SIGNING_KEY is not set');
 				request.headers.set('authorization', `Bearer ${signAppToken(opts.signingKey, { userId: caller.userId, actorUserId: caller.actorUserId })}`);

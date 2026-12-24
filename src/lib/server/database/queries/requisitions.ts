@@ -85,7 +85,6 @@ import { normalizeDate } from '$lib/_helpers';
 import type Stripe from 'stripe';
 import { calculateMaxHours, toUTCDateString } from '$lib/_helpers/UTCTimezoneUtils';
 import { toZonedTime } from 'date-fns-tz';
-import { discardStripeInvoice } from '$lib/server/stripe';
 import { DEFAULT_MAX_RECORD_LIMIT } from '$lib/config/constants';
 import { logger } from '$lib/server/logger';
 import {
@@ -2144,6 +2143,8 @@ export const getRecurrenceDayDetails = async (
 					title: requisitionTable.title,
 					companyId: requisitionTable.companyId,
 					companyName: clientCompanyTable.companyName,
+					// client_profiles.id, for the admin practice/location links.
+					clientId: clientCompanyTable.clientId,
 					locationId: requisitionTable.locationId,
 					locationName: companyOfficeLocationTable.name,
 					disciplineId: requisitionTable.disciplineId,
@@ -3426,7 +3427,17 @@ export async function voidUninvoicedTimesheet(
  * the caller must follow up with `voidInvoiceAndNotify(invoice.id, reason)` (the
  * single notify-once gate). Returns the linked invoice id so callers can do so.
  */
-export async function voidTimesheetWithInvoice(timesheetId: string, userId: string) {
+/**
+ * Void a timesheet together with its invoice. The invoice side (Stripe, our
+ * row, the practice's email, commission) is `voidInvoice` — platform-api's
+ * void, which Stripe can refuse; this function then retires the sheet and
+ * releases its workdays so a corrected sheet can regenerate.
+ */
+export async function voidTimesheetWithInvoice(
+	timesheetId: string,
+	userId: string,
+	voidInvoice: (invoice: { id: string; invoiceNumber: string; status?: string | null }) => Promise<void>
+) {
 	const liveInvoices = await getLiveInvoicesForTimesheet(timesheetId);
 	if (liveInvoices.length > 1) {
 		// Duplicates: voiding "the" invoice would pick one arbitrarily and void the
@@ -3445,24 +3456,15 @@ export async function voidTimesheetWithInvoice(timesheetId: string, userId: stri
 		throw error(409, 'Invoice is already paid — a refund is required, not a void');
 	}
 
-	// Void the Stripe invoice OUTSIDE the DB transaction, and ABORT if Stripe
-	// won't: voiding our side while the Stripe invoice stays open would email the
-	// practice "voided" about an invoice they can still pay. Already-void in
-	// Stripe is fine; paid / processing / any Stripe error stops here.
-	if (invoice.invoiceType === 'STRIPE' && invoice.stripeInvoiceId) {
+	// Void the invoice FIRST (Stripe, our row, the email), and ABORT if it won't
+	// void: retiring the sheet while its invoice stays payable would leave the
+	// practice owing for a voided timesheet. Already-void is fine.
+	if (invoice.status !== 'void') {
 		try {
-			await discardStripeInvoice(invoice.stripeInvoiceId);
+			await voidInvoice({ id: invoice.id!, invoiceNumber: invoice.invoiceNumber, status: invoice.status });
 		} catch (err) {
-			logger.error('Stripe refused to void timesheet invoice — aborting void', {
-				error: err,
-				timesheetId,
-				userId,
-				stripeInvoiceId: invoice.stripeInvoiceId
-			});
-			throw error(
-				409,
-				`Stripe would not void ${invoice.invoiceNumber}: ${(err as Error)?.message ?? 'unknown error'}. Nothing was changed.`
-			);
+			logger.error('invoice void refused — aborting timesheet void', { error: err, timesheetId, userId, invoiceId: invoice.id });
+			throw error(409, `Could not void ${invoice.invoiceNumber}: ${(err as Error)?.message ?? 'unknown error'}. Nothing was changed.`);
 		}
 	}
 
@@ -3482,11 +3484,8 @@ export async function voidTimesheetWithInvoice(timesheetId: string, userId: stri
 			.where(eq(timeSheetTable.id, timesheetId))
 			.returning();
 
-		// Detach the timesheet link only. The CALLER flips the invoice status to
-		// void and notifies the client via voidInvoiceAndNotify (the single
-		// notify-once gate), so we don't set status/voidedAt here — that keeps the
-		// void email firing exactly once whether the void starts from an app action
-		// or the Stripe invoice.voided webhook.
+		// Detach the timesheet link only; the invoice was voided (once, with its
+		// email) by `voidInvoice` above.
 		await tx
 			.update(invoiceTable)
 			.set({ timesheetId: null, updatedAt: new Date() })
@@ -3570,6 +3569,12 @@ export async function approveTimesheet(
 		allowedFrom?: TimeSheetSelect['status'][];
 		/** Admin override (approving a DRAFT/REJECTED sheet) — recorded on the audit row. */
 		override?: boolean;
+		/**
+		 * Runs in the SAME transaction as the flip (e.g. queue the invoice request
+		 * on the outbox), so the approval and what it causes commit together.
+		 */
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		onApproved?: (tx: any, approved: TimeSheetSelect) => Promise<void>;
 	} = {}
 ): Promise<TimeSheetSelect | null> {
 	const allowedFrom = opts.allowedFrom ?? ['PENDING', 'DISCREPANCY'];
@@ -3589,20 +3594,24 @@ export async function approveTimesheet(
 		// to both pass the earlier status read and both bill the sheet — one
 		// timesheet, three invoices, three charges (Nov 2026). Now exactly one
 		// request wins; the others get `null` and must not invoice.
-		const [result] = await db
-			.update(timeSheetTable)
-			.set({
-				status: 'APPROVED',
-				totalHoursBilled: original.totalHoursWorked,
-				wagesStatus: 'WAGES_DUE',
-				wagesPaidAt: null,
-				approvedAt: new Date(),
-				approvedByUserId: userId,
-				...(feeSnapshot ?? {}),
-				updatedAt: new Date()
-			})
-			.where(and(eq(timeSheetTable.id, timesheetId), inArray(timeSheetTable.status, allowedFrom)))
-			.returning();
+		const result = await db.transaction(async (tx) => {
+			const [flipped] = await tx
+				.update(timeSheetTable)
+				.set({
+					status: 'APPROVED',
+					totalHoursBilled: original.totalHoursWorked,
+					wagesStatus: 'WAGES_DUE',
+					wagesPaidAt: null,
+					approvedAt: new Date(),
+					approvedByUserId: userId,
+					...(feeSnapshot ?? {}),
+					updatedAt: new Date()
+				})
+				.where(and(eq(timeSheetTable.id, timesheetId), inArray(timeSheetTable.status, allowedFrom)))
+				.returning();
+			if (flipped && opts.onApproved) await opts.onApproved(tx, flipped);
+			return flipped ?? null;
+		});
 
 		if (!result) return null;
 

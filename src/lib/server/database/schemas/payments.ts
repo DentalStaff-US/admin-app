@@ -25,9 +25,13 @@ import {
 	decimal,
 	uuid,
 	index,
+	uniqueIndex,
+	jsonb,
 	date
 } from 'drizzle-orm/pg-core';
 import { invoiceTable } from './requisition';
+import { userTable } from './auth';
+import { affiliatePayoutTable } from './affiliate';
 
 /* -------------------------------------------------------------------------- */
 /* Invoice numbering                                                          */
@@ -206,3 +210,71 @@ export const invoicePaymentTable = pgTable(
 
 export type InvoicePaymentRow = typeof invoicePaymentTable.$inferSelect;
 export type StripePayoutRow = typeof stripePayoutTable.$inferSelect;
+
+/* -------------------------------------------------------------------------- */
+/* money_ledger — append-only record of every money state change (MN-4)      */
+/* -------------------------------------------------------------------------- */
+
+export const moneyLedgerKindEnum = pgEnum('money_ledger_kind', [
+	'INVOICE_CREATED',
+	'INVOICE_FINALIZED',
+	'INVOICE_VOIDED',
+	'PAYMENT_PROCESSING',
+	'PAYMENT_SUCCEEDED',
+	'PAYMENT_FAILED',
+	'REFUND',
+	'DISPUTE_OPENED',
+	'DISPUTE_CLOSED',
+	'PAPER_PAYMENT',
+	'PAPER_REVERSAL',
+	'PAYOUT_PAID',
+	'PAYOUT_FAILED',
+	'AFFILIATE_TRANSFER'
+]);
+export type MoneyLedgerKind = (typeof moneyLedgerKindEnum.enumValues)[number];
+
+/** What observed the change. SYNC and BACKFILL never trigger emails. */
+export const moneyLedgerSourceEnum = pgEnum('money_ledger_source', ['WEBHOOK', 'ACTION', 'SYNC', 'BACKFILL']);
+
+/**
+ * One row per money state change, written by dtss-api `features/payments` in
+ * the same transaction as the change (alongside an action_history row). Never
+ * updated or deleted: a correction is a new row (a REFUND, a PAPER_REVERSAL).
+ *
+ * `amount` is signed: money in is positive, money out (refunds, payouts,
+ * affiliate transfers) is negative. `dedupe_key` names the transition
+ * (e.g. `PAYMENT_SUCCEEDED:pi_123`), so a replayed webhook or a sync that sees
+ * the same change again writes nothing.
+ */
+export const moneyLedgerTable = pgTable(
+	'money_ledger',
+	{
+		id: uuid('id').notNull().defaultRandom().primaryKey(),
+		kind: moneyLedgerKindEnum('kind').notNull(),
+		source: moneyLedgerSourceEnum('source').notNull(),
+		dedupeKey: text('dedupe_key').notNull(),
+
+		invoiceId: uuid('invoice_id').references(() => invoiceTable.id, { onDelete: 'restrict' }),
+		invoicePaymentId: uuid('invoice_payment_id').references(() => invoicePaymentTable.id, { onDelete: 'restrict' }),
+		stripePayoutId: text('stripe_payout_id').references(() => stripePayoutTable.id, { onDelete: 'restrict' }),
+		affiliatePayoutId: text('affiliate_payout_id').references(() => affiliatePayoutTable.id, { onDelete: 'restrict' }),
+
+		currency: text('currency').notNull().default('usd'),
+		amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+		stripeObjectId: text('stripe_object_id'),
+
+		actorUserId: text('actor_user_id').references(() => userTable.id, { onDelete: 'set null' }),
+		metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+
+		/** When the change happened (per Stripe, or now for an action). */
+		occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull(),
+		recordedAt: timestamp('recorded_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow()
+	},
+	(t) => ({
+		dedupeUidx: uniqueIndex('money_ledger_dedupe_uidx').on(t.dedupeKey),
+		invoiceIdx: index('money_ledger_invoice_idx').on(t.invoiceId, t.occurredAt),
+		kindIdx: index('money_ledger_kind_idx').on(t.kind, t.occurredAt)
+	})
+);
+
+export type MoneyLedgerRow = typeof moneyLedgerTable.$inferSelect;

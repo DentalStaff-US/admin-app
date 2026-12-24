@@ -11,7 +11,11 @@ export type InvoiceListRow = {
 	status: string;
 	method: 'PAPER' | 'STRIPE';
 	practice: string | null;
+	/** client_profiles.id, for the admin practice link. */
+	clientId: string | null;
 	professional: string | null;
+	/** candidate_profiles.id, for the admin profile link. */
+	candidateId: string | null;
 	requisitionId: number | null;
 	createdAt: string | null;
 	dueDate: string | null;
@@ -52,7 +56,9 @@ export function toInvoiceListRow(raw: any, today: Date = new Date()): InvoiceLis
 		status: inv.status ?? 'draft',
 		method: inv.invoiceType === 'PAPER' ? 'PAPER' : 'STRIPE',
 		practice: raw?.company?.companyName ?? null,
+		clientId: inv.clientId ?? raw?.client?.id ?? null,
 		professional: name || null,
+		candidateId: inv.candidateId ?? raw?.candidate?.profile?.id ?? null,
 		requisitionId: raw?.requisition?.id ?? null,
 		createdAt: iso(inv.createdAt),
 		dueDate: iso(inv.dueDate),

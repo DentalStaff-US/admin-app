@@ -32,6 +32,11 @@ export type WageSheet = {
 	requisitionTitle: string | null;
 	discipline: string | null;
 	practice: string | null;
+	/** For the practice and location links (admin pages). */
+	companyName?: string | null;
+	locationName?: string | null;
+	clientId?: string | null;
+	locationId?: string | null;
 	createdAt: Date;
 	hours: number;
 	/** Dollars per hour, already resolved (adjusted ?? requisition). */

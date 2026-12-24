@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { enhance } from '$app/forms';
 	import { CalendarClock, ChevronDown, MoreHorizontal, Trash2, UserRound, X, XCircle } from 'lucide-svelte';
 	import { formatInTimeZone } from 'date-fns-tz';
@@ -204,7 +206,7 @@
 											{:else}
 												<span class="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-pro to-pro-dark text-xs font-bold text-white">{initials(pro)}</span>
 											{/if}
-											<span class="truncate font-semibold">{nameOf(pro)}</span>
+											<span class="truncate font-semibold"><RecordLink raised href={recordHref.professional({ isAdmin }, pro.candidateId)}>{nameOf(pro)}</RecordLink></span>
 											{#if day.workdayCancelledAt}<span class="text-xs text-muted-foreground">(canceled)</span>{/if}
 										</span>
 									{:else}

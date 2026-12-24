@@ -12,7 +12,11 @@ export type TimesheetListRow = {
 	status: string;
 	wagesStatus: string | null;
 	professional: string;
+	/** candidate_profiles.id, for the admin profile link. */
+	candidateId: string | null;
 	practice: string | null;
+	/** client_profiles.id (admin query only), for the practice link. */
+	clientId: string | null;
 	discipline: string | null;
 	requisitionId: number | null;
 	weekBeginDate: string | null;
@@ -45,8 +49,10 @@ export function toTimesheetListRow(raw: any): TimesheetListRow {
 		status: t.status ?? 'DRAFT',
 		wagesStatus: t.wagesStatus ?? null,
 		professional: name || 'Unknown professional',
+		candidateId: raw?.candidate?.id ?? null,
 		// Only the admin query joins the company; practices see their own sheets.
 		practice: raw?.clientCompany?.companyName ?? null,
+		clientId: raw?.clientCompany?.clientId ?? null,
 		discipline: raw?.requisition?.disciplineName ?? null,
 		requisitionId: raw?.requisition?.id ?? null,
 		weekBeginDate: t.weekBeginDate ? String(t.weekBeginDate) : null,
