@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { recordHref } from '$dtss/recordHref';
 	import { format } from 'date-fns';
 	import { ChevronLeft } from 'lucide-svelte';
 	import Page from '$dtss/Page.svelte';
@@ -26,6 +27,9 @@
 		description={[about, `Started ${format(new Date(conversation.createdAt), 'PP')}`].filter(Boolean).join(' · ')}
 	>
 		{#snippet actions()}
+			{#if conversation.practiceClientId}
+				<Button variant="outline" href={recordHref.practice({ isAdmin: true }, conversation.practiceClientId)}>View practice</Button>
+			{/if}
 			{#if conversation.requisitionId}
 				<Button variant="outline" href="/requisitions/{conversation.requisitionId}">View requisition</Button>
 			{/if}

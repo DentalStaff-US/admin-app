@@ -1,4 +1,6 @@
 <script lang="ts">
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import { goto } from '$app/navigation';
 	import { format } from 'date-fns';
 	import { Eye, History, Search, X } from 'lucide-svelte';
@@ -102,7 +104,7 @@
 {/snippet}
 
 {#snippet who(r: ActivityEntry)}
-	<div class="font-semibold">{actorName(r)}</div>
+	<div class="font-semibold"><RecordLink href={recordHref.user({ isAdmin: true }, r.userId)}>{actorName(r)}</RecordLink></div>
 	<div class="text-xs text-muted-foreground">
 		{#if r.actorRole}{ROLE_LABELS[r.actorRole] ?? r.actorRole}{/if}
 		{#if r.actorEmail}· {r.actorEmail}{/if}
@@ -122,7 +124,7 @@
 
 {#snippet entity(r: ActivityEntry)}
 	<div class="capitalize">{entityLabel(r.entityType)}</div>
-	<div class="font-mono text-xs text-muted-foreground">{shortId(r.entityId)}</div>
+	<div class="font-mono text-xs text-muted-foreground"><RecordLink href={recordHref.entity({ isAdmin: true }, r.entityType, r.entityId)}>{shortId(r.entityId)}</RecordLink></div>
 {/snippet}
 
 {#snippet details(r: ActivityEntry)}

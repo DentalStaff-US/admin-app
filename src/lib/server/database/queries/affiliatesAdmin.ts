@@ -278,43 +278,6 @@ export async function resolveFlaggedReferral(input: {
 }
 
 /**
- * Manually attribute an off-platform referral (a spreadsheet deal, a verbal
- * arrangement). Respects UNIQUE(referred_user_id), so it cannot overwrite an
- * existing referral — a user's attribution is permanent.
- */
-export async function manuallyAttributeReferral(input: {
-	affiliateId: string;
-	referredUserId: string;
-	referredRole: string;
-	note: string;
-}): Promise<{ created: boolean }> {
-	const [row] = await db
-		.insert(affiliateReferralTable)
-		.values({
-			id: nanoid(),
-			affiliateId: input.affiliateId,
-			referredUserId: input.referredUserId,
-			referredRole: input.referredRole,
-			attributionSource: 'MANUAL',
-			status: 'QUALIFIED',
-			flaggedReason: null,
-			rejectedReason: null,
-			signedUpAt: new Date()
-		})
-		.onConflictDoNothing({ target: affiliateReferralTable.referredUserId })
-		.returning({ id: affiliateReferralTable.id });
-
-	logger.info('affiliate referral manually attributed', {
-		affiliateId: input.affiliateId,
-		referredUserId: input.referredUserId,
-		created: Boolean(row),
-		note: input.note
-	});
-
-	return { created: Boolean(row) };
-}
-
-/**
  * Manual ledger adjustment — the support tool for "the numbers are wrong".
  *
  * ALWAYS an additive row, never an edit: the ledger is append-only and a

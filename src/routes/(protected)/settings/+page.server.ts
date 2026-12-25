@@ -45,7 +45,7 @@ import {
 	clientDocumentUploadsTable
 } from '$lib/server/database/schemas/client.js';
 import { EmailService } from '$lib/server/email/emailService';
-import { syncStripeCustomerBillingEmail } from '$lib/server/billing/recipients';
+import { api, unwrap } from '$lib/server/api';
 import { z } from 'zod';
 import { hasTypedConfirmation } from '$lib/server/confirmation';
 import { newStaffInvitesSchema } from '$lib/features/settings/server/team';
@@ -466,9 +466,10 @@ export const actions = {
 
 			// Best-effort: keep Stripe's receipts/dunning pointed at the same
 			// address. A Stripe failure must not fail the client's save.
-			await syncStripeCustomerBillingEmail(clientProfile.id).catch((err) =>
-				console.error('Error syncing billing email to Stripe:', err)
-			);
+			await api(event, 'practice')
+				.POST('/payments/billing/email-sync')
+				.then(unwrap)
+				.catch((err) => console.error('Error syncing billing email to Stripe:', err));
 
 			setFlash({ type: 'success', message: 'Billing contact updated successfully.' }, event);
 			return message(form, 'Billing contact updated successfully.');

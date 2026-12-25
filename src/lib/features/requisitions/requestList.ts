@@ -21,6 +21,8 @@ export type ListRow = {
 	locationId: string;
 	locationName: string;
 	companyId: string;
+	/** client_profiles.id, for the admin practice/location links. */
+	clientId?: string | null;
 	companyName: string;
 	disciplineName: string;
 	/** Admin-only: a perm placement with no live invoice. */

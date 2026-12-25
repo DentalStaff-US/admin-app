@@ -8,6 +8,7 @@ import {
 	FileText,
 	GraduationCap,
 	HeartHandshake,
+	KeyRound,
 	History,
 	LifeBuoy,
 	Megaphone,
@@ -19,7 +20,8 @@ import {
 	Tags,
 	Upload,
 	UserRound,
-	Users
+	Users,
+	Wallet
 } from 'lucide-svelte';
 import type { AdminMenuItem } from './menu';
 
@@ -30,6 +32,7 @@ import type { AdminMenuItem } from './menu';
 export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	// People
 	{ area: 'People', label: 'Admins', href: '/admin/menu/admins', permission: 'admins.manage', icon: Shield, description: 'DTSS staff accounts and invites.' },
+	{ area: 'People', label: 'Roles & permissions', href: '/admin/menu/roles', permission: 'roles.manage', icon: KeyRound, description: 'What each role may do, and the platform defaults for practice staff.' },
 	{ area: 'People', label: 'Professionals', href: '/professionals', permission: 'professionals.manage', icon: UserRound, description: 'Every professional and their credentials.' },
 	{ area: 'People', label: 'Clients', href: '/clients', permission: 'practices.manage', icon: Building2, description: 'Practices, their locations and staff.' },
 	{ area: 'People', label: 'All users', href: '/admin/menu/users', permission: 'users.read', icon: Users, description: 'Search, suspend or sign in as any account.' },
@@ -37,9 +40,10 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	{ area: 'People', label: 'Blacklists', href: '/admin/menu/blacklists', permission: 'blacklist.add', icon: Ban, description: 'Professionals a practice has blocked.' },
 
 	// Billing
+	{ area: 'Billing', label: 'Wages due', href: '/payments/wages', permission: 'invoices.read', icon: Wallet, description: 'What each professional is owed per week; mark wages paid.' },
 	{ area: 'Billing', label: 'Timesheets', href: '/timesheets', permission: 'timesheets.approve', icon: ClipboardList, description: 'Review, approve and bill worked hours.' },
 	{ area: 'Billing', label: 'Affiliate program', href: '/admin/menu/affiliates', permission: 'affiliates.read', icon: HeartHandshake, description: 'Partners, commission, flagged referrals and payouts.' },
-	{ area: 'Billing', label: 'Application settings', href: '/admin/menu/application-settings', permission: 'platform.configure', icon: Settings2, description: 'Platform fees and defaults.' },
+	{ area: 'Billing', label: 'Application settings', href: '/admin/menu/application-settings', permission: 'settings.manage', icon: Settings2, description: 'Platform fees and defaults.' },
 
 	// Communication
 	{ area: 'Communication', label: 'Mass notifications', href: '/admin/menu/mass-notifications', permission: 'comms.massSend', icon: Megaphone, description: 'Email and SMS campaigns to chosen audiences.' },
@@ -54,8 +58,8 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem<typeof Shield>[] = [
 	{ area: 'Data', label: 'Exports', href: '/admin/menu/exports', permission: 'exports.run', icon: Download, description: 'Download CSVs of platform data.' },
 
 	// System
-	{ area: 'System', label: 'Disciplines', href: '/admin/menu/disciplines', permission: 'platform.configure', icon: GraduationCap, description: 'Roles professionals work in, and license rules.' },
-	{ area: 'System', label: 'Experience levels', href: '/admin/menu/experience-levels', permission: 'platform.configure', icon: Award, description: 'Experience bands used on requisitions and profiles.' },
-	{ area: 'System', label: 'Skill categories', href: '/admin/menu/skill-categories', permission: 'platform.configure', icon: Tags, description: 'How skills are grouped and matched.' },
-	{ area: 'System', label: 'Skills', href: '/admin/menu/skills', permission: 'platform.configure', icon: Sparkles, description: 'Skills professionals list and requisitions require.' }
+	{ area: 'System', label: 'Disciplines', href: '/admin/menu/disciplines', permission: 'reference.manage', icon: GraduationCap, description: 'Roles professionals work in, and license rules.' },
+	{ area: 'System', label: 'Experience levels', href: '/admin/menu/experience-levels', permission: 'reference.manage', icon: Award, description: 'Experience bands used on requisitions and profiles.' },
+	{ area: 'System', label: 'Skill categories', href: '/admin/menu/skill-categories', permission: 'reference.manage', icon: Tags, description: 'How skills are grouped and matched.' },
+	{ area: 'System', label: 'Skills', href: '/admin/menu/skills', permission: 'reference.manage', icon: Sparkles, description: 'Skills professionals list and requisitions require.' }
 ];

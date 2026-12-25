@@ -61,7 +61,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		const newData: Partial<User> = { ...parsedProfile.data };
 
-		const updatedUser = await updateUser(user.id, newData);
+		const updatedUser = await updateUser(user.id, newData, { actor: user });
 
 		return json(
 			{

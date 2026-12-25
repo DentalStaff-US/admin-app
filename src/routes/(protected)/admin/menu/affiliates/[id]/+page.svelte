@@ -7,6 +7,7 @@
 	import StatusBadge from '$dtss/StatusBadge.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import {
+		AddReferralSection,
 		AffiliateControls,
 		AffiliateLedgerTable,
 		AffiliatePayoutsTable,
@@ -42,8 +43,8 @@
 		{/snippet}
 	</PageHeader>
 
-	{#if form?.message}
-		<Notice tone="negative" alert>{form.message}</Notice>
+	{#if form && 'message' in form && form.message}
+		<Notice tone="negative" alert>{String(form.message)}</Notice>
 	{/if}
 
 	<FactGrid
@@ -97,8 +98,12 @@
 
 	<section class="space-y-3">
 		<h2 class="text-h2">Referrals ({data.referrals.length})</h2>
-		<AffiliateReferralsTable referrals={data.referrals} />
+		<AffiliateReferralsTable referrals={data.referrals} canRemove={data.isSuperadmin} />
 	</section>
+
+	{#if data.isSuperadmin}
+		<AddReferralSection {name} form={form && ('linkError' in form || 'moveFrom' in form || 'linked' in form) ? (form as never) : null} />
+	{/if}
 
 	<section class="space-y-3">
 		<div>

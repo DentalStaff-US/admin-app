@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A KPI tile (10 §3.3): StatTile's layout plus what the shared StatTile lacks:
 	// the window printed on the tile, a sparkline, and a failed state ("—").
-	import { TrendingDown, TrendingUp } from 'lucide-svelte';
+	import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-svelte';
 	import Hint from '$dtss/Hint.svelte';
 	import { cn } from '$lib/utils';
 	import { DASH } from '../format';
@@ -20,7 +20,8 @@
 		series = [],
 		seriesLabel = '',
 		detail,
-		href
+		href,
+		linkLabel
 	}: {
 		label: string;
 		/** Already formatted. Ignored when `failed`. */
@@ -36,6 +37,8 @@
 		seriesLabel?: string;
 		detail?: string;
 		href?: string | null;
+		/** Spelled-out link text at the foot of the tile (the whole tile is the link). */
+		linkLabel?: string | null;
 	} = $props();
 
 	const good = $derived(trend !== null && trend !== 0 && (trend > 0) === goodWhenUp);
@@ -75,4 +78,12 @@
 		{/if}
 		{#if detail && !failed}<span>{detail}</span>{/if}
 	</div>
+	{#if href && linkLabel}
+		<!-- mt-auto: tiles in a row keep their links on one line. -->
+		<span class="mt-auto pt-3">
+			<span class="flex items-center gap-1 border-t pt-3 text-sm font-semibold text-primary-dark">
+				{linkLabel}<ArrowRight class="size-4" aria-hidden="true" />
+			</span>
+		</span>
+	{/if}
 </svelte:element>

@@ -20,6 +20,7 @@ describe('navFor', () => {
 			'/requisitions',
 			'/timesheets',
 			'/invoices',
+			'/payments',
 			'/inbox',
 			'/professionals',
 			'/clients',

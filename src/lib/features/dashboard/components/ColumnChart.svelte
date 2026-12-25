@@ -6,7 +6,8 @@
 
 	/** `fill` colours the SVG mark; `swatch` is the same colour as a background for the tooltip key. */
 	export type ColumnSegment = { key: string; label: string; value: number; fill: string; swatch: string };
-	export type Column = { key: string; label: string; segments: ColumnSegment[]; dim?: boolean };
+	/** `label` names the column in the tooltip; `tick` (shorter) is the axis text, when given. */
+	export type Column = { key: string; label: string; tick?: string; segments: ColumnSegment[]; dim?: boolean };
 
 	let {
 		columns,
@@ -34,8 +35,12 @@
 	const barW = $derived(Math.max(4, Math.min(28, slot * 0.6)));
 	const plotH = $derived(height - AXIS - TOP);
 	const y = (v: number) => (max ? (v / max) * plotH : 0);
-	// Label every column when they fit, otherwise every other one.
-	const labelEvery = $derived(columns.length > 8 ? 2 : 1);
+	// At most ~7 axis labels, evenly spaced, so they never run into each other.
+	const MAX_TICKS = 7;
+	const labelEvery = $derived(Math.max(1, Math.ceil(columns.length / MAX_TICKS)));
+	// The last column gets a label too, unless the previous label is too close.
+	const showTick = (i: number) =>
+		i % labelEvery === 0 || (i === columns.length - 1 && (columns.length - 1) % labelEvery >= Math.ceil(labelEvery / 2) + 1);
 	const keys = $derived([...new Map(columns.flatMap((c) => c.segments.map((s) => [s.key, s]))).values()]);
 
 	let hover = $state<number | null>(null);
@@ -73,8 +78,8 @@
 				role="presentation"
 				onmouseenter={() => (hover = i)}
 			/>
-			{#if i % labelEvery === 0 || i === columns.length - 1}
-				<text x={x + barW / 2} y={height - 6} text-anchor="middle" class="fill-muted-foreground text-[11px]">{c.label}</text>
+			{#if showTick(i)}
+				<text x={x + barW / 2} y={height - 6} text-anchor="middle" class="fill-muted-foreground text-[11px]">{c.tick ?? c.label}</text>
 			{/if}
 		{/each}
 	</svg>

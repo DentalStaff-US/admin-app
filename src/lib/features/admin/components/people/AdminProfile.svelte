@@ -12,6 +12,8 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { STAFF_ROLE_OPTIONS } from '$lib/authz';
+	import Notice from '$dtss/Notice.svelte';
+	import { PermissionGrid, summarize, userRows, type UserState } from '$features/permissions';
 	import { roleLabel } from './people';
 
 	type Profile = { id: string; firstName: string | null; lastName: string | null; email: string; role: string };
@@ -21,7 +23,10 @@
 		isSelf,
 		updateForm,
 		deleteError,
-		superadminCount = 0
+		superadminCount = 0,
+		permissions = null,
+		permissionsUnavailable = false,
+		inUse = []
 	}: {
 		profile: Profile;
 		/** The signed-in admin is looking at their own record: no delete. */
@@ -30,7 +35,15 @@
 		deleteError?: string | null;
 		/** Active SUPERADMIN accounts, for the last-super-admin guard. The server re-checks. */
 		superadminCount?: number;
+		/** Their permissions with personal overrides (ADMINs, for a super admin viewer). */
+		permissions?: { editable: boolean; roleLabel: string | null; permissions: UserState[] } | null;
+		permissionsUnavailable?: boolean;
+		/** API permission names this app checks today. */
+		inUse?: string[];
 	} = $props();
+
+	const permissionRows = $derived(permissions ? userRows(permissions.permissions, (n) => inUse.includes(n)) : []);
+	const permissionCounts = $derived(summarize(permissionRows));
 
 	// Two staff roles, so changing role is a switch to the other one. Identity
 	// checks on the profile's role (not permissions): the server runs guardStaffChange.
@@ -99,6 +112,26 @@
 			</Button>
 		{/if}
 	</Section>
+
+	{#if profile.role === 'SUPERADMIN'}
+		<Section title="Permissions" description="Super admins hold every permission.">
+			<p class="text-sm text-muted-foreground">To limit what they can do, make them an admin first.</p>
+		</Section>
+	{:else if permissionsUnavailable}
+		<Notice tone="warning" title="Permissions can’t be loaded">The permissions service isn’t reachable right now. Try again in a minute.</Notice>
+	{:else if permissions}
+		<Section
+			title="Permissions"
+			description="What this admin may do: the Admin role’s permissions, plus anything allowed or blocked for them alone."
+		>
+			<p class="text-sm text-muted-foreground">
+				{permissionCounts.held} of {permissionCounts.total} allowed{permissionCounts.changed
+					? `, ${permissionCounts.changed} set for ${name} alone`
+					: ''}. To change it for every admin, use <a class="font-semibold text-primary-dark hover:underline" href="/admin/menu/roles?role=ADMIN">Roles &amp; permissions</a>.
+			</p>
+		</Section>
+		<PermissionGrid rows={permissionRows} action="?/setOverride" editable={permissions.editable} withExpiry subject={name} />
+	{/if}
 </Page>
 
 <Dialog.Root bind:open={editOpen}>

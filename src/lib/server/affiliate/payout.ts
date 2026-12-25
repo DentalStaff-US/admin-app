@@ -16,7 +16,7 @@
 import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import db from '$lib/server/database/drizzle';
-import { stripe } from '$lib/server/stripe';
+import { serviceApi, unwrap } from '$lib/server/api';
 import {
 	affiliateCommissionEventTable,
 	affiliatePayoutTable,
@@ -307,21 +307,25 @@ async function payOneAffiliate(input: {
 		.returning({ id: affiliateCommissionEventTable.id });
 
 	try {
-		const transfer = await stripe.transfers.create(
-			{
-				amount: decision.amountCents,
-				currency: 'usd',
-				destination: affiliate.connectAccountId,
-				description: `DTSS affiliate commission — ${input.cohort}`,
-				metadata: { affiliateId: affiliate.id, cohortMonth: input.cohort, payoutId: payout.id }
-			},
-			// Stripe-side idempotency guards stripe-node's own network retries within
-			// this attempt. It is scoped per ATTEMPT (not per payout) on purpose: a
-			// later retry of a FAILED payout must be a fresh request, not a replay of
-			// the cached failure. Cross-run double-pay is prevented by the DB unique
-			// and the advisory lock, not by this key.
-			{ idempotencyKey: `affiliate_payout:${payout.id}:${Date.now()}` }
-		);
+		// The Stripe transfer runs in platform-api (it holds the keys and writes the
+		// money_ledger row). Its idempotency key is scoped per ATTEMPT on purpose: a
+		// later retry of a FAILED payout must be a fresh request, not a replay of
+		// the cached failure. Cross-run double-pay is prevented by the DB unique and
+		// the advisory lock here, not by that key.
+		const transfer = {
+			id: unwrap(
+				await serviceApi().POST('/payments/transfers', {
+					body: {
+						affiliatePayoutId: payout.id,
+						destination: affiliate.connectAccountId,
+						amountCents: decision.amountCents,
+						description: `DTSS affiliate commission — ${input.cohort}`,
+						metadata: { affiliateId: affiliate.id, cohortMonth: input.cohort },
+						attemptKey: String(Date.now())
+					}
+				})
+			).transferId
+		};
 
 		await db
 			.update(affiliatePayoutTable)

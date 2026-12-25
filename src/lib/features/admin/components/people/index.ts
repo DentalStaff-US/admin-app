@@ -12,6 +12,7 @@ export { default as AffiliatePayoutsTable } from './AffiliatePayoutsTable.svelte
 export { default as AffiliateReferralsTable } from './AffiliateReferralsTable.svelte';
 export { default as AffiliateLedgerTable } from './AffiliateLedgerTable.svelte';
 export { default as AffiliateControls } from './AffiliateControls.svelte';
+export { default as AddReferralSection } from './AddReferralSection.svelte';
 export { default as FlaggedReferralsTable } from './FlaggedReferralsTable.svelte';
 export { default as UserImportPage } from './UserImportPage.svelte';
 export { default as GeocodingStatusSection } from './GeocodingStatusSection.svelte';

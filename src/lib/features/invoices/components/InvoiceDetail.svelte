@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import { can } from '$lib/authz';
 	/**
 	 * Invoice detail, admin and practice (06 › Invoices): same structure and
@@ -9,6 +10,8 @@
 	import { CreditCard, Download, RotateCcw, Undo2, XCircle } from 'lucide-svelte';
 	import FactGrid from '$dtss/FactGrid.svelte';
 	import Notice from '$dtss/Notice.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import Page from '$dtss/Page.svelte';
 	import Section from '$dtss/Section.svelte';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
@@ -98,6 +101,20 @@
 	let refundAmount = $state('');
 	let refundReason = $state<'duplicate' | 'requested_by_customer'>('requested_by_customer');
 	const refundTarget = $derived(refundable.find((p) => p.paymentIntentId === refundPi) ?? refundable[0]);
+	// Pay opens Stripe in a new tab, so the client keeps their place here; when
+	// they come back to this tab, reload the invoice so a payment shows up.
+	let awaitingPayment = $state(false);
+	$effect(() => {
+		if (!awaitingPayment) return;
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible') return;
+			awaitingPayment = false;
+			invalidateAll();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => document.removeEventListener('visibilitychange', onVisible);
+	});
+
 	$effect(() => {
 		if (refundOpen && refundable.length) {
 			refundPi = refundable[0].paymentIntentId;
@@ -142,7 +159,9 @@
 		{/snippet}
 		{#snippet actions()}
 			{#if canClientPay}
-				<Button href={inv.stripeHostedUrl}><CreditCard class="mr-2 size-4" aria-hidden="true" />Pay invoice</Button>
+				<Button href={inv.stripeHostedUrl} target="_blank" rel="noopener noreferrer" on:click={() => (awaitingPayment = true)}
+					><CreditCard class="mr-2 size-4" aria-hidden="true" />Pay invoice<span class="sr-only"> (opens in a new tab)</span></Button
+				>
 			{/if}
 			{#if showProcess}
 				<Button
@@ -162,7 +181,7 @@
 				<Button variant="outline" on:click={() => (reverseOpen = true)}><Undo2 class="mr-2 size-4" aria-hidden="true" />Reverse payment…</Button>
 			{/if}
 			{#if !isPaper && inv.stripePdfUrl}
-				<Button variant="outline" href={inv.stripePdfUrl}><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
+				<Button variant="outline" href={inv.stripePdfUrl} target="_blank" rel="noopener noreferrer"><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
 			{:else if isPaper}
 				<Button variant="outline" href="/invoices/{inv.id}/pdf" data-sveltekit-reload><Download class="mr-2 size-4" aria-hidden="true" />PDF</Button>
 			{/if}
@@ -261,7 +280,7 @@
 					{#if professional}
 						<div class="px-5 py-3 sm:px-6">
 							<dt class="text-muted-foreground">Professional</dt>
-							<dd class="font-semibold">{professional}</dd>
+							<dd class="font-semibold"><RecordLink href={recordHref.professional({ isAdmin }, d.candidate?.profile?.id)}>{professional}</RecordLink></dd>
 						</div>
 					{/if}
 					{#if isAdmin}

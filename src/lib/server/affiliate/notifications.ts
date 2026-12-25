@@ -14,7 +14,8 @@ import db from '$lib/server/database/drizzle';
 import { userTable } from '$lib/server/database/schemas/auth';
 import { affiliateProfileTable } from '$lib/server/database/schemas/affiliate';
 import { EmailService } from '$lib/server/email/emailService';
-import { APP_NAME, USER_ROLES, DOMAIN } from '$lib/config/constants';
+import { APP_NAME, USER_ROLES } from '$lib/config/constants';
+import { BASE_URL } from '$lib/server/appUrls';
 import { PARTNER_PORTAL_URL } from '$lib/config/portal';
 import { logger } from '$lib/server/logger';
 
@@ -168,7 +169,7 @@ export async function notifyAdminsPayoutFailures(input: {
 				`<tr><td style="padding:4px 12px 4px 0;">${f.affiliateEmail}</td><td style="padding:4px 12px 4px 0;"><strong>${money(f.amount)}</strong></td><td style="padding:4px 0;color:#B91C1C;">${f.reason ?? 'unknown'}</td></tr>`
 		)
 		.join('');
-	const console_ = `${DOMAIN}/admin/menu/affiliates`;
+	const console_ = `${BASE_URL}/admin/menu/affiliates`;
 	const text = `The affiliate payout run for cohort ${input.cohort} had ${input.failures.length} failure(s):\n\n${rowsText}\n\nIf the reason is insufficient funds, top up the Stripe platform balance — the nightly job will retry automatically. Otherwise review at:\n${console_}`;
 	const html = shell(
 		'Affiliate payout failures',

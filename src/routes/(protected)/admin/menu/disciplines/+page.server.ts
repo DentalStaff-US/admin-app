@@ -20,7 +20,7 @@ export const load: PageServerLoad = async (event) => {
 	const user = event.locals.user;
 
 	if (!user) redirect(302, '/auth/sign-in');
-	if (!can(user, 'platform.configure')) redirect(302, '/dashboard');
+	if (!can(user, 'reference.manage')) redirect(302, '/dashboard');
 
 	const [form, editForm, deleteForm, disciplines] = await Promise.all([
 		superValidate(event, newDisciplineSchema),
@@ -45,7 +45,7 @@ export const actions = {
 		// visibility, so an unauthenticated write here has real consequences.
 		const user = event.locals.user;
 		if (!user) redirect(302, '/auth/sign-in');
-		if (!can(user, 'platform.configure')) return fail(403, { message: 'Unauthorized.' });
+		if (!can(user, 'reference.manage')) return fail(403, { message: 'Unauthorized.' });
 
 		const form = await superValidate(event, newDisciplineSchema);
 
@@ -77,7 +77,7 @@ export const actions = {
 		const user = event.locals.user;
 
 		if (!user) redirect(302, '/auth/sign-in');
-		if (!can(user, 'platform.configure')) return fail(403, { message: 'Unauthorized.' });
+		if (!can(user, 'reference.manage')) return fail(403, { message: 'Unauthorized.' });
 
 		const form = await superValidate(event, editDisciplineSchema);
 
@@ -112,7 +112,7 @@ export const actions = {
 		const user = event.locals.user;
 
 		if (!user) redirect(302, '/auth/sign-in');
-		if (!can(user, 'platform.configure')) return fail(403, { message: 'Unauthorized.' });
+		if (!can(user, 'reference.manage')) return fail(403, { message: 'Unauthorized.' });
 
 		const formData = await event.request.formData();
 		const form = await superValidate(formData, deleteDisciplineSchema);

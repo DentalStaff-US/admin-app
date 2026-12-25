@@ -59,7 +59,8 @@ import {
 	notifyTimesheetComment,
 	notifyTimesheetSubmitted
 } from '$lib/server/notifications/transactional';
-import { voidInvoiceAndNotify } from '$lib/server/invoices/voidNotify';
+import { randomUUID } from 'node:crypto';
+import { api, unwrap } from '$lib/server/api';
 import { superValidate } from 'sveltekit-superforms/server';
 import { addExpenseSchema } from '$lib/config/zod-schemas';
 import { hasTypedConfirmation } from '$lib/server/confirmation';
@@ -891,8 +892,13 @@ export const actions = {
 		const result = await approveAndInvoiceTimesheet(id, { actorUserId: user.id });
 
 		if (result.ok) {
-			setFlash({ type: 'success', message: 'Timesheet approved' }, event);
-			return { success: true, message: 'Timesheet approved', timesheet: result.timesheet };
+			// Billing runs in platform-api: usually done by now, otherwise queued and retried.
+			const message =
+				result.invoice.state === 'invoiced'
+					? `Timesheet approved — invoice ${result.invoice.invoiceNumber} created`
+					: 'Timesheet approved — the invoice is being created and will appear shortly';
+			setFlash({ type: 'success', message }, event);
+			return { success: true, message, timesheet: result.timesheet };
 		}
 
 		const message =
@@ -984,13 +990,16 @@ export const actions = {
 			const formData = await event.request.formData();
 			const reason =
 				formData.get('reason')?.toString().trim() || 'The associated timesheet was voided.';
-			const { invoiceId } = await voidTimesheetWithInvoice(id, userId);
-			// Flip the invoice record to void + email the client exactly once. Voiding
-			// from the timesheet side is functionally the same void as from the invoice
-			// page, so the client gets the same notification either way.
-			if (invoiceId) {
-				await voidInvoiceAndNotify(invoiceId, reason);
-			}
+			// The invoice is voided through platform-api (Stripe decides; the practice
+			// is emailed once), then the sheet is retired here.
+			await voidTimesheetWithInvoice(id, userId, async (invoice) => {
+				unwrap(
+					await api(event, 'admin').POST('/payments/invoices/{invoiceId}/void', {
+						params: { path: { invoiceId: invoice.id }, header: { 'idempotency-key': `void-timesheet-${invoice.id}-${randomUUID()}` } },
+						body: { reason }
+					})
+				);
+			});
 			setFlash({ type: 'success', message: 'Timesheet and invoice voided' }, event);
 			return { success: true };
 		} catch (err) {
@@ -1120,7 +1129,7 @@ export const actions = {
 
 			const [result] = await db
 				.update(timeSheetTable)
-				.set({ wagesStatus: 'WAGES_PAID', updatedAt: new Date() })
+				.set({ wagesStatus: 'WAGES_PAID', wagesPaidAt: new Date(), updatedAt: new Date() })
 				.where(eq(timeSheetTable.id, id))
 				.returning();
 
@@ -1164,7 +1173,7 @@ export const actions = {
 
 			const [result] = await db
 				.update(timeSheetTable)
-				.set({ wagesStatus: 'WAGES_DUE', updatedAt: new Date() })
+				.set({ wagesStatus: 'WAGES_DUE', wagesPaidAt: null, updatedAt: new Date() })
 				.where(eq(timeSheetTable.id, id))
 				.returning();
 

@@ -10,8 +10,7 @@ import {
 	listRecentPayouts,
 	listReferralsForAdmin,
 	updateAffiliateProgramSettings,
-	resolveFlaggedReferral,
-	manuallyAttributeReferral
+	resolveFlaggedReferral
 } from '$lib/server/database/queries/affiliatesAdmin';
 import { logger } from '$lib/server/logger';
 import { can } from '$lib/authz';
@@ -31,13 +30,6 @@ const flaggedSchema = z.object({
 	referralId: z.string().min(1),
 	approve: z.boolean(),
 	reason: z.string().max(500).optional()
-});
-
-const manualAttributionSchema = z.object({
-	affiliateId: z.string().min(1),
-	referredUserId: z.string().min(1),
-	referredRole: z.string().min(1),
-	note: z.string().max(500).optional()
 });
 
 /** Commission, flagged referrals and attribution change who gets paid: payouts.manage. */
@@ -121,31 +113,5 @@ export const actions = {
 			event
 		);
 		return { success: true };
-	},
-
-	manualAttribute: async (event) => {
-		if (!canManagePayouts(event.locals)) return fail(403, { message: 'Superadmin only' });
-
-		const data = Object.fromEntries(await event.request.formData());
-		const parsed = manualAttributionSchema.safeParse(data);
-		if (!parsed.success) return fail(400, { message: 'Invalid input' });
-
-		const { created } = await manuallyAttributeReferral({
-			affiliateId: parsed.data.affiliateId,
-			referredUserId: parsed.data.referredUserId,
-			referredRole: parsed.data.referredRole,
-			note: parsed.data.note ?? ''
-		});
-
-		setFlash(
-			{
-				type: created ? 'success' : 'error',
-				message: created
-					? 'Referral attributed'
-					: 'That user is already attributed — referrals are permanent and cannot be reassigned'
-			},
-			event
-		);
-		return { success: created };
 	}
 };

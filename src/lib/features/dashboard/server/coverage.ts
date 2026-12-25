@@ -34,12 +34,15 @@ export async function shiftsOnDays(scope: DashboardScope, days: string[]): Promi
 			locationId: requisitionTable.locationId,
 			locationName: companyOfficeLocationTable.name,
 			companyName: clientCompanyTable.companyName,
+			clientId: clientCompanyTable.clientId,
+			candidateId: candidateProfileTable.id,
 			date: recurrenceDayTable.date,
 			dayStart: recurrenceDayTable.dayStart,
 			dayEnd: recurrenceDayTable.dayEnd,
 			timezone: requisitionTable.referenceTimezone,
 			status: recurrenceDayTable.status,
 			disciplineName: disciplineTable.name,
+			disciplineId: requisitionTable.disciplineId,
 			proFirstName: userTable.firstName,
 			proLastName: userTable.lastName
 		})
@@ -81,12 +84,15 @@ export async function shiftsOnDays(scope: DashboardScope, days: string[]): Promi
 			locationId: r.locationId,
 			locationName: r.locationName ?? 'Unknown location',
 			companyName: r.companyName ?? 'Unknown practice',
+			clientId: r.clientId ?? null,
+			candidateId: r.status === 'FILLED' ? (r.candidateId ?? null) : null,
 			date: String(r.date),
 			dayStart: r.dayStart,
 			dayEnd: r.dayEnd,
 			timezone: r.timezone,
 			status: r.status,
 			disciplineName: r.disciplineName,
+			disciplineId: r.disciplineId ?? null,
 			professionalName: r.status === 'FILLED' && name ? name : null
 		});
 	}

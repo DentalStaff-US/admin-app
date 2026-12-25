@@ -57,12 +57,13 @@
 			windowText={metricWindowText('billed', w)}
 			hint={metricHint('billed', w)}
 			href={METRICS.billed.href}
+			linkLabel={METRICS.billed.linkLabel}
 			trend={percentChange(v.current, v.previous)}
 			series={v.series.map((x) => x ?? 0)}
 			seriesLabel={trendLabel('Billed', v.series.map((x) => x ?? 0), formatMoneyTile)}
 		/>
 	{:else}
-		<KpiTile label={METRICS.billed.label} value="" failed windowText={metricWindowText('billed', w)} hint={metricHint('billed', w)} />
+		<KpiTile label={METRICS.billed.label} value="" failed href={METRICS.billed.href} linkLabel={METRICS.billed.linkLabel} windowText={metricWindowText('billed', w)} hint={metricHint('billed', w)} />
 	{/if}
 
 	{#if kpis.wagesOwed.ok}
@@ -73,9 +74,10 @@
 			windowText={metricWindowText('wagesOwed', w)}
 			hint={metricHint('wagesOwed', w)}
 			href={METRICS.wagesOwed.href}
+			linkLabel={METRICS.wagesOwed.linkLabel}
 			detail={plural(v.count, 'timesheet')}
 		/>
 	{:else}
-		<KpiTile label={METRICS.wagesOwed.label} value="" failed windowText={metricWindowText('wagesOwed', w)} hint={metricHint('wagesOwed', w)} />
+		<KpiTile label={METRICS.wagesOwed.label} value="" failed href={METRICS.wagesOwed.href} linkLabel={METRICS.wagesOwed.linkLabel} windowText={metricWindowText('wagesOwed', w)} hint={metricHint('wagesOwed', w)} />
 	{/if}
 </div>

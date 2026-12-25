@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { ProfessionalDetailPage } from '$features/people';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 </script>
 
-<ProfessionalDetailPage {data} />
+<ProfessionalDetailPage {data} form={form as Record<string, unknown> | null} />

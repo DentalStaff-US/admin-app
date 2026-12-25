@@ -6,7 +6,7 @@ import {
 } from '$lib/server/database/schemas/requisition';
 import { notifyOverdueInvoice } from '$lib/server/notifications/transactional';
 import { overdueReminderDecision, type ReminderSkipReason } from '$lib/server/payments/paymentRules';
-import { loadSiblingInvoices, tryLoadLiveInvoiceState } from '$lib/server/payments/stripeLiveState';
+import { cachedInvoiceState, cachedSiblingInvoices } from '$lib/server/payments/cachedState';
 import { logger } from '$lib/server/logger';
 
 export type OverdueReminderRun = {
@@ -51,12 +51,10 @@ export async function sendOverdueInvoiceReminders(now: Date = new Date()): Promi
 		try {
 			const isStripe = invoice.invoiceType !== 'PAPER' && !!invoice.stripeInvoiceId;
 			const [live, siblings, paperPayments] = await Promise.all([
-				isStripe ? tryLoadLiveInvoiceState(invoice.stripeInvoiceId!) : Promise.resolve(null),
-				loadSiblingInvoices({
-					invoiceId: invoice.id,
-					stripeInvoiceId: invoice.stripeInvoiceId,
-					timesheetId: invoice.timesheetId
-				}),
+				// From our cache, reconciled from Stripe by platform-api. Never synced
+				// yet → null → no reminder (fails closed, as an unreachable Stripe did).
+				isStripe ? cachedInvoiceState(invoice.id) : Promise.resolve(null),
+				cachedSiblingInvoices({ invoiceId: invoice.id, timesheetId: invoice.timesheetId }),
 				isStripe ? Promise.resolve(0) : successfulPaperPayments(invoice.id)
 			]);
 

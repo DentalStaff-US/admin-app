@@ -11,66 +11,26 @@
  */
 import { eq } from 'drizzle-orm';
 import type Stripe from 'stripe';
-import { stripe } from '$lib/server/stripe';
+import { serviceApi, unwrap } from '$lib/server/api';
 import db from '$lib/server/database/drizzle';
 import { affiliateProfileTable } from '$lib/server/database/schemas/affiliate';
 import { logger } from '$lib/server/logger';
 
 /**
  * Create the connected account if needed, then return a fresh onboarding link.
- *
- * Account Links are single-use and short-lived, so this is called every time the
- * affiliate clicks "set up payouts" — including to resume a half-finished
- * onboarding.
+ * Account Links are single-use and short-lived, so this runs every time the
+ * affiliate clicks "set up payouts". The Stripe work is platform-api's
+ * (/v1/system/payments/connect/onboarding-link); this app keeps the program.
  */
 export async function createConnectOnboardingLink(input: {
 	affiliateId: string;
 	email: string | null;
 	returnUrl: string;
 	refreshUrl: string;
-}): Promise<{ url: string; accountId: string }> {
-	const [affiliate] = await db
-		.select({
-			id: affiliateProfileTable.id,
-			accountId: affiliateProfileTable.stripeConnectAccountId
-		})
-		.from(affiliateProfileTable)
-		.where(eq(affiliateProfileTable.id, input.affiliateId))
-		.limit(1);
-
-	if (!affiliate) throw new Error(`Affiliate ${input.affiliateId} not found`);
-
-	let accountId = affiliate.accountId;
-
-	if (!accountId) {
-		const account = await stripe.accounts.create({
-			type: 'express',
-			email: input.email ?? undefined,
-			capabilities: { transfers: { requested: true } },
-			business_type: undefined, // let the affiliate choose individual vs company
-			metadata: { affiliateId: affiliate.id }
-		});
-		accountId = account.id;
-
-		await db
-			.update(affiliateProfileTable)
-			.set({ stripeConnectAccountId: accountId, updatedAt: new Date() })
-			.where(eq(affiliateProfileTable.id, affiliate.id));
-
-		logger.info('affiliate stripe connect account created', {
-			affiliateId: affiliate.id,
-			stripe_account_id: accountId
-		});
-	}
-
-	const link = await stripe.accountLinks.create({
-		account: accountId,
-		type: 'account_onboarding',
-		return_url: input.returnUrl,
-		refresh_url: input.refreshUrl
-	});
-
-	return { url: link.url, accountId };
+}): Promise<{ url: string }> {
+	const r = unwrap(await serviceApi().POST('/payments/connect/onboarding-link', { body: input }));
+	if (!r.url) throw new Error('platform-api returned no onboarding link');
+	return { url: r.url };
 }
 
 /**
@@ -117,58 +77,22 @@ export async function syncConnectAccount(account: Stripe.Account): Promise<void>
 }
 
 /**
- * One-time login link to the affiliate's Express Dashboard.
- *
- * This is the correct destination for an account that has ALREADY completed
- * onboarding — it is where they change bank details, review payout history and
- * retrieve their 1099. Account Links (`accountLinks.create`) are for onboarding
- * an incomplete account; reusing them for account management sends a finished
- * affiliate back through a setup flow.
- *
- * Returns null when there is no connected account yet, so the caller can fall
- * back to onboarding.
+ * One-time login link to the affiliate's Express Dashboard (bank details,
+ * payout history, 1099), via platform-api. Null when there is no connected
+ * account yet, so the caller can fall back to onboarding.
  */
 export async function createConnectDashboardLink(affiliateId: string): Promise<string | null> {
-	const [affiliate] = await db
-		.select({ accountId: affiliateProfileTable.stripeConnectAccountId })
-		.from(affiliateProfileTable)
-		.where(eq(affiliateProfileTable.id, affiliateId))
-		.limit(1);
-
-	if (!affiliate?.accountId) return null;
-
-	const link = await stripe.accounts.createLoginLink(affiliate.accountId);
-	return link.url;
+	return unwrap(await serviceApi().POST('/payments/connect/dashboard-link', { body: { affiliateId } })).url;
 }
 
 /**
- * Reconcile an affiliate's Connect flags straight from Stripe.
- *
- * The primary path is the `account.updated` webhook — but webhooks are not
- * guaranteed, and a missed or misconfigured subscription would otherwise strand
- * an affiliate indefinitely: fully onboarded on Stripe's side, "Setup incomplete"
- * on ours, and skipped by every payout run with no error anywhere.
- *
- * Cheap enough to call opportunistically whenever we observe the transient
- * "account exists but payouts not yet enabled" state. Returns the fresh flags,
- * or null when there is no connected account to reconcile.
+ * Reconcile an affiliate's Connect flags straight from Stripe (via
+ * platform-api, which also writes them): the safety net for a missed
+ * account.updated webhook. Null when there is no connected account.
  */
 export async function reconcileConnectFromStripe(
 	affiliateId: string
 ): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean } | null> {
-	const [affiliate] = await db
-		.select({ accountId: affiliateProfileTable.stripeConnectAccountId })
-		.from(affiliateProfileTable)
-		.where(eq(affiliateProfileTable.id, affiliateId))
-		.limit(1);
-
-	if (!affiliate?.accountId) return null;
-
-	const account = await stripe.accounts.retrieve(affiliate.accountId);
-	await syncConnectAccount(account);
-
-	return {
-		payoutsEnabled: Boolean(account.payouts_enabled),
-		detailsSubmitted: Boolean(account.details_submitted)
-	};
+	const r = unwrap(await serviceApi().POST('/payments/connect/reconcile', { body: { affiliateId } }));
+	return r.linked ? { payoutsEnabled: r.payoutsEnabled, detailsSubmitted: r.detailsSubmitted } : null;
 }

@@ -1,8 +1,9 @@
-import { asc, eq, or } from 'drizzle-orm';
+import { asc, eq, or, type SQL } from 'drizzle-orm';
 import db from '$lib/server/database/drizzle';
 import { userInviteTable, userTable } from '$lib/server/database/schemas/auth';
 import type { NewUser, UpdateUser, NewUserInvite } from '$lib/server/database/schemas/auth';
 import { clientCompanyTable, clientProfileTable, clientStaffProfileTable } from '../schemas/client';
+import { recordAction, type AuditActor } from '$lib/server/audit/audit';
 
 export const getUserByEmail = async (email: string) => {
 	const user = await db.select().from(userTable).where(eq(userTable.email, email));
@@ -22,14 +23,53 @@ export const getUserByToken = async (token: string) => {
 	}
 };
 
-export const updateUser = async (id: string, user: UpdateUser) => {
-	const result = await db.update(userTable).set(user).where(eq(userTable.id, id)).returning();
-	if (result.length === 0) {
-		return null;
-	} else {
-		return result[0];
+/** A save changes the login email when it carries one that differs (case counts: it's what they sign in with). */
+export function emailChanged(before: string | null | undefined, after: string | null | undefined): boolean {
+	return after !== undefined && after !== null && after !== before;
+}
+
+/**
+ * Update a user row. When the patch changes the login email, the old and new
+ * address and who made the change go to action_history in the same transaction,
+ * so a save can't land without its record. `where` narrows the update (the
+ * admin edit only touches staff rows). `actor` defaults to the signed-in user;
+ * JWT endpoints pass theirs.
+ */
+export async function updateUserRecordingEmail(
+	id: string,
+	user: UpdateUser,
+	opts: { actor?: AuditActor | string | null; where?: SQL } = {}
+) {
+	const where = opts.where ?? eq(userTable.id, id);
+	if (user.email === undefined || user.email === null) {
+		const [row] = await db.update(userTable).set(user).where(where).returning();
+		return row ?? null;
 	}
-};
+	return db.transaction(async (tx) => {
+		const [current] = await tx
+			.select({ email: userTable.email })
+			.from(userTable)
+			.where(eq(userTable.id, id))
+			.for('update');
+		const [row] = await tx.update(userTable).set(user).where(where).returning();
+		if (row && current && emailChanged(current.email, user.email)) {
+			await recordAction({
+				entityType: 'USERS',
+				entityId: id,
+				action: 'UPDATE',
+				actor: opts.actor,
+				before: { email: current.email },
+				after: { email: row.email },
+				metadata: { field: 'email' },
+				tx
+			});
+		}
+		return row ?? null;
+	});
+}
+
+export const updateUser = async (id: string, user: UpdateUser, opts: { actor?: AuditActor | string | null } = {}) =>
+	updateUserRecordingEmail(id, user, opts);
 
 export const createUser = async (values: NewUser, tx?: any) => {
 	try {

@@ -10,7 +10,11 @@ import { z } from 'zod';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { setFlash } from 'sveltekit-flash-message/server';
 import { hasTypedConfirmation } from '$lib/server/confirmation';
-import { can, guardStaffChange, staffRoleLabel, type StaffChange } from '$lib/authz';
+import { ALL_PERMISSIONS, apiNameOf, can, guardStaffChange, staffRoleLabel, type StaffChange } from '$lib/authz';
+import { api, unwrap } from '$lib/server/api';
+import { apiFailure } from '$lib/server/authz/apiFailure';
+import { parseChangeForm } from '$lib/server/authz/changeForm';
+import { forgetAdminPermissions } from '$lib/server/authz/effective';
 import { recordAction } from '$lib/server/audit/audit';
 
 const UpdateAdmimProfileSchema = z.object({
@@ -55,9 +59,26 @@ export const load = async (event) => {
 		email: profile.email
 	};
 
+	// Their personal permission overrides (ADMIN only: a SUPERADMIN holds everything).
+	let permissions = null;
+	let permissionsUnavailable = false;
+	if (profile.role === 'ADMIN' && can(user, 'roles.manage')) {
+		try {
+			permissions = unwrap(
+				await api(event, 'admin').GET('/access/users/{userId}/permissions', { params: { path: { userId: profile.id } } })
+			);
+		} catch (err) {
+			console.error('[admins] could not load permissions from platform-api', err);
+			permissionsUnavailable = true;
+		}
+	}
+
 	return {
 		user,
 		profile,
+		permissions,
+		permissionsUnavailable,
+		inUse: ALL_PERMISSIONS.map(apiNameOf),
 		// For the last-SUPERADMIN guard in the UI; the actions re-check.
 		superadminCount: await countActiveSuperadmins(),
 		updateAdminForm: profileForm
@@ -125,6 +146,33 @@ export const actions = {
 			setFlash({ type: 'error', message: 'There was a problem changing their role.' }, event);
 			return fail(500, { message: 'There was a problem changing their role.' });
 		}
+	},
+
+	/** Allow or block one permission for this admin, optionally until a date. */
+	setOverride: async (event) => {
+		const user = event.locals.user;
+		if (!user || !can(user, 'roles.manage')) {
+			return fail(403, { message: 'Only a super admin can change an admin’s permissions.' });
+		}
+		const userId = event.params.id;
+		if (userId === user.id) return fail(400, { message: 'You can’t change your own permissions.' });
+
+		const parsed = parseChangeForm(await event.request.formData(), { withExpiry: true });
+		if (!parsed.ok) return fail(400, { message: parsed.message });
+		const { permission, effect, reason, expiresAt } = parsed.change;
+
+		try {
+			unwrap(
+				await api(event, 'admin').PUT('/access/users/{userId}/permissions/{permission}', {
+					params: { path: { userId, permission } },
+					body: { effect, reason, expiresAt }
+				})
+			);
+		} catch (err) {
+			return apiFailure(err);
+		}
+		forgetAdminPermissions(userId);
+		return { success: true };
 	},
 
 	updateAdminProfile: async (event) => {

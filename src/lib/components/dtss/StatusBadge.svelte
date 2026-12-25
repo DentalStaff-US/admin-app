@@ -9,7 +9,7 @@
 	}: { status: string | null | undefined; label?: string; hint?: string } = $props();
 
 	const classes = $derived(
-		`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${TONE_CLASSES[statusTone(status)]}`
+		`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${TONE_CLASSES[statusTone(status)]}`
 	);
 </script>
 

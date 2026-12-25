@@ -26,6 +26,8 @@ export type MetricDef = {
 	hint: (windowLabel: string) => string;
 	/** The list that shows exactly this set. null = no such list yet (see report). */
 	href: string | null;
+	/** Spelled-out link text shown on the tile, for tiles whose list deserves a visible link. */
+	linkLabel?: string;
 	/** For the trend arrow's colour. */
 	goodWhenUp?: boolean;
 };
@@ -58,6 +60,7 @@ export const METRICS = {
 		window: 'kpi',
 		hint: (w) => `Total of invoices raised ${w}, excluding drafts and voided invoices.`,
 		href: '/invoices',
+		linkLabel: 'View invoices',
 		goodWhenUp: true
 	},
 	wagesOwed: {
@@ -66,7 +69,8 @@ export const METRICS = {
 		kind: 'informational',
 		window: 'live',
 		hint: () => 'Approved hours not yet paid to professionals, with overtime. Right now, not windowed.',
-		href: '/timesheets?tab=approved&wages=WAGES_DUE'
+		href: '/payments/wages',
+		linkLabel: 'View wages due'
 	},
 	// --- DTSS admins: pipeline and receivables ----------------------------
 	pipelineBilling: {

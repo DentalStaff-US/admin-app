@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Bell, Building2, ChevronRight, CreditCard, FileText, Gift, ShieldCheck, User, Users } from 'lucide-svelte';
+	import { Bell, Building2, ChevronRight, CreditCard, FileText, Gift, KeyRound, ShieldCheck, User, Users } from 'lucide-svelte';
 	import { cn } from '$lib/utils';
 	import type { SettingsIcon, SettingsSection } from '../settingsNav';
 
@@ -22,7 +22,8 @@
 		file: FileText,
 		shield: ShieldCheck,
 		bell: Bell,
-		gift: Gift
+		gift: Gift,
+		key: KeyRound
 	};
 
 	function click(event: MouseEvent, section: SettingsSection) {

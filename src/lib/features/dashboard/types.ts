@@ -177,6 +177,10 @@ export type CoverageShift = {
 	locationId: string;
 	locationName: string;
 	companyName: string;
+	/** client_profiles.id, for the admin practice/location links. */
+	clientId?: string | null;
+	/** candidate_profiles.id of the booked professional, if any. */
+	candidateId?: string | null;
 	/** The shift's local date, 'YYYY-MM-DD' (recurrence_days.date). */
 	date: string;
 	dayStart: Date;
@@ -184,6 +188,8 @@ export type CoverageShift = {
 	timezone: string;
 	status: string;
 	disciplineName: string;
+	/** The request's discipline: only a lapsed credential for it is an assign warning. */
+	disciplineId?: string | null;
 	professionalName: string | null;
 };
 

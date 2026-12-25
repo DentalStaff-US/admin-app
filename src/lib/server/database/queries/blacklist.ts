@@ -296,6 +296,7 @@ export async function getAllBlacklistEntries(options: {
 			email: userTable.email,
 			avatarUrl: userTable.avatarUrl,
 			companyName: clientCompanyTable.companyName,
+			clientId: clientCompanyTable.clientId,
 			createdAt: candidateBlacklistTable.createdAt
 		})
 		.from(candidateBlacklistTable)

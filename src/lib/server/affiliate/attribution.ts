@@ -16,6 +16,11 @@ export type AttributionInput = {
 	cookieCode: string | null;
 	/** Code from `?ref=` on the signup request itself, if any. */
 	urlCode: string | null;
+	/**
+	 * Code the person typed into the signup form (or the primary code of the
+	 * partner whose email they typed). Last resort: a link they clicked first wins.
+	 */
+	enteredCode?: string | null;
 	firstTouchAt: Date | null;
 	clickId: number | null;
 
@@ -48,12 +53,14 @@ export type AttributionInput = {
 	signupRole: string;
 };
 
+export type AttributionSource = 'COOKIE' | 'URL' | 'SELF_REPORTED';
+
 export type AttributionDecision =
 	| {
 			action: 'CREATE';
 			affiliateId: string;
 			codeId: string;
-			source: 'COOKIE' | 'URL';
+			source: AttributionSource;
 			firstTouchAt: Date | null;
 			clickId: number | null;
 			/** Set when a statistical heuristic fired — creates as PENDING for review. */
@@ -65,6 +72,7 @@ export type AttributionDecision =
 			action: 'REJECT';
 			affiliateId: string;
 			codeId: string | null;
+			source: AttributionSource;
 			reason: string;
 	  }
 	| { action: 'SKIP'; reason: string };
@@ -82,13 +90,16 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 		return { action: 'SKIP', reason: 'ALREADY_ATTRIBUTED' };
 	}
 
-	// Prefer the cookie (first touch) over a URL param on the signup request.
-	const source: 'COOKIE' | 'URL' | null = input.cookieCode
+	// Prefer the cookie (first touch) over a URL param on the signup request,
+	// and either over what they typed into the form.
+	const source: AttributionSource | null = input.cookieCode
 		? 'COOKIE'
 		: input.urlCode
 			? 'URL'
-			: null;
-	const code = input.cookieCode ?? input.urlCode;
+			: input.enteredCode
+				? 'SELF_REPORTED'
+				: null;
+	const code = input.cookieCode ?? input.urlCode ?? input.enteredCode;
 
 	if (!code || !source) {
 		return { action: 'SKIP', reason: 'NO_REFERRAL_CODE' };
@@ -105,6 +116,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 			action: 'REJECT',
 			affiliateId: input.affiliate.id,
 			codeId: input.code.id,
+			source,
 			reason: 'SUPERSEDED_BY_INVITE'
 		};
 	}
@@ -115,6 +127,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 			action: 'REJECT',
 			affiliateId: input.affiliate.id,
 			codeId: input.code.id,
+			source,
 			reason: 'SELF_REFERRAL_SAME_USER'
 		};
 	}
@@ -129,6 +142,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 			action: 'REJECT',
 			affiliateId: input.affiliate.id,
 			codeId: input.code.id,
+			source,
 			reason: 'SELF_REFERRAL_SAME_EMAIL'
 		};
 	}
@@ -139,6 +153,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 			action: 'REJECT',
 			affiliateId: input.affiliate.id,
 			codeId: input.code.id,
+			source,
 			reason: 'CODE_INACTIVE'
 		};
 	}
@@ -148,6 +163,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 			action: 'REJECT',
 			affiliateId: input.affiliate.id,
 			codeId: input.code.id,
+			source,
 			reason: `AFFILIATE_${input.affiliate.status}`
 		};
 	}
@@ -162,7 +178,7 @@ export function decideAttribution(input: AttributionInput): AttributionDecision 
 		affiliateId: input.affiliate.id,
 		codeId: input.code.id,
 		source,
-		firstTouchAt: input.firstTouchAt,
+		firstTouchAt: source === 'SELF_REPORTED' ? null : input.firstTouchAt,
 		clickId: input.clickId,
 		...(flaggedReason ? { flaggedReason } : {}),
 		status: flaggedReason ? 'PENDING' : 'QUALIFIED'

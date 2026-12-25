@@ -481,7 +481,8 @@ export class InboxService {
 			.select({
 				id: clientCompanyTable.id,
 				name: clientCompanyTable.companyName,
-				logo: clientCompanyTable.companyLogo
+				logo: clientCompanyTable.companyLogo,
+				clientId: clientCompanyTable.clientId
 			})
 			.from(clientCompanyTable)
 			.where(eq(clientCompanyTable.id, companyId))

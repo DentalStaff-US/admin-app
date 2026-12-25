@@ -155,6 +155,23 @@ async function accrueUnsafe(invoiceId: string): Promise<AccrualResult> {
 	let created = 0;
 
 	for (const earner of earners) {
+		// One accrual per invoice per referred user, whoever holds the referral now.
+		// The idempotency key is per affiliate, so without this an admin moving the
+		// user to another affiliate, followed by Stripe redelivering invoice.paid,
+		// would pay this side of the invoice twice. Moves apply to future invoices.
+		const [already] = await db
+			.select({ id: affiliateCommissionEventTable.id })
+			.from(affiliateCommissionEventTable)
+			.where(
+				and(
+					eq(affiliateCommissionEventTable.invoiceId, invoice.id),
+					eq(affiliateCommissionEventTable.referredUserId, earner.referredUserId),
+					eq(affiliateCommissionEventTable.sourceType, 'TEMP_SHIFT_INVOICE_PAID')
+				)
+			)
+			.limit(1);
+		if (already) continue;
+
 		const [affiliate] = await db
 			.select({ override: affiliateProfileTable.commissionRateOverride })
 			.from(affiliateProfileTable)

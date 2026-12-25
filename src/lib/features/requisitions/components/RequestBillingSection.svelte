@@ -7,6 +7,8 @@
 	import Notice from '$dtss/Notice.svelte';
 	import Section from '$dtss/Section.svelte';
 	import StatusBadge from '$dtss/StatusBadge.svelte';
+	import RecordLink from '$dtss/RecordLink.svelte';
+	import { recordHref } from '$dtss/recordHref';
 	import type { DataColumn } from '$dtss/tableState';
 	import { Button } from '$lib/components/ui/button';
 	import type {
@@ -39,7 +41,7 @@
 	const payments = $derived(billing.payments);
 
 	const invoiceColumns: DataColumn<RequisitionBillingInvoice>[] = [
-		{ id: 'number', header: 'Invoice #', value: (i) => i.invoiceNumber, class: 'font-semibold' },
+		{ id: 'number', header: 'Invoice #', cell: invoiceNumberCell, class: 'font-semibold' },
 		{ id: 'status', header: 'Status', cell: invoiceStatus },
 		{ id: 'method', header: 'Method', value: (i) => (i.invoiceType === 'PAPER' ? 'Paper' : 'Stripe') },
 		{ id: 'total', header: 'Total', value: (i) => money(i.total), numeric: true },
@@ -52,7 +54,7 @@
 
 	const paymentColumns = $derived<DataColumn<RequisitionPaymentRow>[]>([
 		{ id: 'date', header: 'Date', value: (p) => day(p.date), class: 'whitespace-nowrap' },
-		{ id: 'invoice', header: 'Invoice #', value: (p) => p.invoiceNumber },
+		{ id: 'invoice', header: 'Invoice #', cell: paymentInvoiceCell },
 		{ id: 'type', header: 'Type', value: (p) => p.type.charAt(0) + p.type.slice(1).toLowerCase() },
 		{ id: 'method', header: 'Method', value: (p) => (p.method === 'PAPER' ? 'Paper / manual' : 'Stripe') },
 		{ id: 'amount', header: 'Amount', cell: paymentAmount, numeric: true },
@@ -64,6 +66,14 @@
 			: [])
 	]);
 </script>
+
+{#snippet invoiceNumberCell(i: RequisitionBillingInvoice)}
+	<RecordLink href={recordHref.invoice(i.id, isAdmin || canOpenInvoicePage)}>{i.invoiceNumber}</RecordLink>
+{/snippet}
+
+{#snippet paymentInvoiceCell(p: RequisitionPaymentRow)}
+	<RecordLink href={recordHref.invoice(p.invoiceId, isAdmin || canOpenInvoicePage)}>{p.invoiceNumber}</RecordLink>
+{/snippet}
 
 {#snippet invoiceStatus(i: RequisitionBillingInvoice)}<StatusBadge status={i.status} />{/snippet}
 

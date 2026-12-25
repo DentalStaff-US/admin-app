@@ -11,6 +11,7 @@ import {
 	recurrenceDayTable,
 	requisitionApplicationTable
 } from '$lib/server/database/schemas/requisition';
+import { clientCompanyTable } from '$lib/server/database/schemas/client';
 import type { ListDay, ListRow } from '../requestList';
 
 /** What the role-scoped list queries return (nullable joins included). */
@@ -35,7 +36,8 @@ export async function withListDetails(rows: BaseRow[]): Promise<ListRow[]> {
 	const ids = rows.map((r) => r.id);
 	const permIds = rows.filter((r) => r.permanentPosition).map((r) => r.id);
 
-	const [days, applicants] = await Promise.all([
+	const companyIds = [...new Set(rows.map((r) => r.companyId).filter(Boolean))];
+	const [days, applicants, companies] = await Promise.all([
 		db
 			.select({
 				requisitionId: recurrenceDayTable.requisitionId,
@@ -58,8 +60,16 @@ export async function withListDetails(rows: BaseRow[]): Promise<ListRow[]> {
 						)
 					)
 					.groupBy(requisitionApplicationTable.requisitionId)
-			: Promise.resolve([] as { requisitionId: number; n: number }[])
+			: Promise.resolve([] as { requisitionId: number; n: number }[]),
+		// client_profiles.id per practice, for the practice and location links.
+		companyIds.length
+			? db
+					.select({ id: clientCompanyTable.id, clientId: clientCompanyTable.clientId })
+					.from(clientCompanyTable)
+					.where(inArray(clientCompanyTable.id, companyIds))
+			: Promise.resolve([] as { id: string; clientId: string | null }[])
 	]);
+	const clientIdBy = new Map(companies.map((c) => [c.id, c.clientId]));
 
 	const daysBy = new Map<number, ListDay[]>();
 	for (const d of days) {
@@ -81,6 +91,7 @@ export async function withListDetails(rows: BaseRow[]): Promise<ListRow[]> {
 		locationId: r.locationId,
 		locationName: r.locationName ?? '',
 		companyId: r.companyId,
+		clientId: clientIdBy.get(r.companyId) ?? null,
 		companyName: r.companyName ?? '',
 		disciplineName: r.disciplineName ?? '',
 		unbilled: r.unbilled,

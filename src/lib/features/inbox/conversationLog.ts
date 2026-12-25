@@ -24,6 +24,8 @@ export type ConversationLogRow = {
 	updatedAt: Date | string;
 	participants: { userId: string; name: string; role: string }[];
 	practiceName: string | null;
+	/** client_profiles.id, for the practice link. */
+	practiceClientId?: string | null;
 	disciplineName: string | null;
 	messageCount: number;
 	lastMessage: { body: string; createdAt: Date | string; senderName: string } | null;
